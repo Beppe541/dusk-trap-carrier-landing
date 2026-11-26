@@ -1,13 +1,29 @@
 // Dusk Trap — Carrier Landing.
-// An original offline browser flight game: a fictional WWII-era naval propeller fighter
-// (the A-17 "Kestrel" of VF-9) flies a dusk final approach to the fictional carrier
-// "Dawnbreaker", through glowing approach gates, and traps an arrestor wire — or bolters,
-// waves off, or ditches. Three levels across successful traps: a clear approach, an engine
-// that sputters and loses thrust, then a battle-damaged aircraft with smoke, holes, sluggish
-// asymmetric controls and a leaking fuel tank. Canvas only, no assets, no network.
 //
-// ?seed=N fixes the scenery. ?shot=start|play|engine|trap|end (with &seed=N) stages that scene,
-// paints it twice and sets window.__shotReady for a screenshot.
+// An original offline browser flight game. You fly the A-17 "Kestrel", a fictional
+// WWII-era naval propeller fighter of VF-9, on final approach to the fictional carrier
+// "Dawnbreaker": thread the glowing approach gates, fly the glide slope, and trap an
+// arrestor wire on the pitching deck.
+//
+// Feature outline:
+// - Three levels across successful traps. Level 1: a clear approach. Level 2: the
+//   engine sputters and loses thrust, so every approach becomes energy management —
+//   nurse the throttle, glide, and mind the stall. Level 3: a battle-damaged aircraft
+//   with wing holes, a smoke trail, sluggish asymmetric controls, and a leaking fuel
+//   tank on a countdown.
+// - Five outcomes: trap (catch a wire), bolter (touch down, miss the wires, fly off),
+//   wave-off (abort the approach), ditch (break up in the sea spray), and crash
+//   (break apart on deck with flying debris, sparks, and a damage readout).
+// - Software-rendered 3D on Canvas2D: chase camera, low-poly carrier with a lit
+//   flight deck, island superstructure, wake, approach gates as glowing rings,
+//   teal sea with a sun-glitter path, and a full HUD (ALT / SPEED / HDG, gauges,
+//   throttle, meatball glide-slope indicator, warnings).
+// - Controls: Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle,
+//   P pause, R restart, Space/click to confirm.
+// - Deterministic scenes for screenshots: ?shot=start|play|engine|trap|end with
+//   &seed=N stages that scene, paints it twice, and sets window.__shotReady.
+//
+// Canvas only, no assets, no network. ?seed=N fixes the scenery.
 
 const W = 1280;
 const H = 720;
@@ -24,7 +40,7 @@ const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
 const GATES = [
   { dist: 1700, x: -14, altOff: 6, r: 42 },
   { dist: 1050, x: 10, altOff: -4, r: 38 },
-  { dist: 480, x: 0, altOff: 2, r: 34 },
+  { dist: 150, x: 0, altOff: 2, r: 30 },
 ];
 
 const LEVELS = [
@@ -405,11 +421,12 @@ function drawPolys(ctx, list) {
 function drawSky(ctx, s, cam) {
   const hz = cam.horizon;
   const g = ctx.createLinearGradient(0, 0, 0, hz + 70);
-  g.addColorStop(0, '#79c9f2');
-  g.addColorStop(0.42, '#bfeaff');
-  g.addColorStop(0.72, '#e8f7ff');
-  g.addColorStop(0.92, '#ffe7bd');
-  g.addColorStop(1, '#fff3cf');
+  g.addColorStop(0, '#5db9ee');
+  g.addColorStop(0.38, '#a5e3ff');
+  g.addColorStop(0.66, '#dff6ff');
+  g.addColorStop(0.84, '#ffe3ae');
+  g.addColorStop(0.95, '#ffb877');
+  g.addColorStop(1, '#ffd9a0');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, hz + 70);
   for (const st of s.stars) {
@@ -460,13 +477,29 @@ function buildOcean(s, cam, list) {
       addPoly(list, cam, [[gz, gx - gw, 0.15], [gz, gx + gw, 0.15], [gz + 3 + i, gx + gw * 0.7, 0.15], [gz + 3 + i, gx - gw * 0.7, 0.15]], 'rgba(255,255,255,0.28)');
     }
   }
-  // Sun glitter path on the water.
-  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,246,190,0.18)');
-  // Carrier wake: foam widening from the stern back toward the camera.
+  // Sun glitter path on the water: a bright lane plus sparkle flecks along it.
+  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,246,190,0.30)');
+  addPoly(list, cam, [[20, -95, 0.22], [20, -62, 0.22], [2600, -340, 0.22], [2600, -470, 0.22]], 'rgba(255,252,220,0.30)');
+  for (let k = 0; k < 26; k += 1) {
+    const gz = 40 + k * 95;
+    const gx = -80 - gz * 0.13 + ((k * 37) % 60) - 30;
+    const gw = 10 + (k % 5) * 7;
+    addPoly(list, cam, [[gz, gx - gw, 0.24], [gz, gx + gw, 0.24], [gz + 5, gx + gw * 0.6, 0.24], [gz + 5, gx - gw * 0.6, 0.24]], 'rgba(255,255,240,0.55)');
+  }
+  // Carrier wake: foam widening from the stern back toward the camera, with
+  // V-shaped side wakes and churn streaks so the ship reads as moving.
   const stern = p.dist;
-  const wakeEnd = stern - 340;
-  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.15, 0.25], [wakeEnd, -DECK_W * 1.15, 0.25]], 'rgba(255,255,255,0.42)');
+  const wakeEnd = stern - 420;
+  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.35, 0.25], [wakeEnd, -DECK_W * 1.35, 0.25]], 'rgba(255,255,255,0.42)');
   addPoly(list, cam, [[stern, -3, 0.3], [stern, 3, 0.3], [wakeEnd, 7, 0.3], [wakeEnd, -7, 0.3]], 'rgba(255,255,255,0.5)');
+  for (const side of [-1, 1]) {
+    addPoly(list, cam, [[stern - 6, side * DECK_W * 0.40, 0.28], [stern - 6, side * DECK_W * 0.46, 0.28], [wakeEnd + 60, side * DECK_W * 1.30, 0.28], [wakeEnd + 60, side * DECK_W * 1.18, 0.28]], 'rgba(255,255,255,0.55)');
+  }
+  for (let k = 0; k < 7; k += 1) {
+    const wz = stern - 30 - k * 52;
+    const ww = DECK_W * (0.45 + k * 0.11);
+    addPoly(list, cam, [[wz, -ww, 0.27], [wz, ww, 0.27], [wz - 7, ww * 0.94, 0.27], [wz - 7, -ww * 0.94, 0.27]], 'rgba(255,255,255,0.30)');
+  }
 }
 
 function buildIslands(s, cam, list) {
@@ -489,7 +522,9 @@ function buildIslands(s, cam, list) {
 }
 
 function ctxGlow(list, q, color, r) {
-  list.push({ pts: [{ x: q.x - r, y: q.y - r }, { x: q.x + r, y: q.y - r }, { x: q.x + r, y: q.y + r }, { x: q.x - r, y: q.y + r }], depth: q.z, fill: color, stroke: null, lw: 1, alpha: 0.9 });
+  const pts = [];
+  for (let i = 0; i < 8; i += 1) { const a = (i / 8) * Math.PI * 2; pts.push({ x: q.x + Math.cos(a) * r, y: q.y + Math.sin(a) * r }); }
+  list.push({ pts, depth: q.z, fill: color, stroke: null, lw: 1, alpha: 0.9 });
 }
 
 function buildCarrier(s, cam, list) {
@@ -539,14 +574,20 @@ function buildCarrier(s, cam, list) {
       ctxGlow(list, q, 'rgba(255,224,150,0.9)', Math.max(1, q.f * 0.45));
     }
   }
-  // Deck edge lights.
-  for (let i = 0; i <= 10; i += 1) {
-    const d0 = stern + i * (DECK_LEN / 10);
+  // Deck edge lights, plus a bright threshold light bar across the stern.
+  for (let i = 0; i <= 12; i += 1) {
+    const d0 = stern + i * (DECK_LEN / 12);
     for (const side of [-1, 1]) {
       const q = proj(cam, d0, side * (hw - 1), DECK_ALT + 0.4);
       if (q.z < 3) continue;
-      ctxGlow(list, q, 'rgba(255,226,160,0.98)', Math.max(1.3, q.f * 0.55));
+      ctxGlow(list, q, 'rgba(255,226,160,0.98)', Math.max(1.8, q.f * 0.75));
     }
+  }
+  for (let i = 0; i < 7; i += 1) {
+    const lat = -hw + 3 + i * ((DECK_W - 6) / 6);
+    const q = proj(cam, stern + 1.5, lat, DECK_ALT + 0.5);
+    if (q.z < 3) continue;
+    ctxGlow(list, q, 'rgba(160,255,190,0.98)', Math.max(2, q.f * 0.8));
   }
 }
 
@@ -565,13 +606,16 @@ function buildGates(s, cam, list) {
       const a = (i / seg) * Math.PI * 2;
       ring.push([ahead, g.x + Math.cos(a) * g.r, g.alt + Math.sin(a) * g.r * 0.82]);
     }
-    // Ring as a stroked polygon outline in 3D.
+    // Glowing ring in 3D space: a soft halo pass under a bright core outline,
+    // with corner lights so the ellipse reads as a gate, never a slab.
     const screen = ring.map(([a, x, alt]) => proj(cam, a, x, alt));
     const depth = screen[0].z;
-    list.push({ pts: screen, depth, fill: null, stroke: color, lw: Math.max(2, screen[0].f * (isNext ? 1.7 : 1.1)), alpha: 1 });
-    for (const idx of [0, 7, 14, 21]) {
+    const core = Math.max(2.2, screen[0].f * (isNext ? 1.9 : 1.2));
+    list.push({ pts: screen, depth: depth + 0.5, fill: null, stroke: color, lw: core * 3.2, alpha: isNext ? 0.30 : 0.18 });
+    list.push({ pts: screen, depth, fill: null, stroke: color, lw: core, alpha: 1 });
+    for (const idx of [0, 3, 7, 10, 14, 17, 21, 24]) {
       const q = screen[idx];
-      ctxGlow(list, q, isNext ? '#ffd76a' : '#9fe8ff', Math.max(1.4, q.f * 0.55));
+      ctxGlow(list, q, isNext ? '#ffd76a' : '#9fe8ff', Math.max(1.8, q.f * 0.7));
     }
   }
 }
@@ -921,8 +965,8 @@ function drawTitle(ctx, s) {
 function drawEnd(ctx, s) {
   const o = s.outcome || { title: 'APPROACH COMPLETE', detail: '', points: 0, gates: 0 };
   const crash = o.kind === 'crash';
-  panel(ctx, W / 2 - 320, crash ? 104 : 140, 640, crash ? 286 : 320, crash ? 0.66 : 0.82);
-  const dy = crash ? -36 : 0;
+  panel(ctx, W / 2 - 280, crash ? 72 : 140, 560, crash ? 236 : 320, crash ? 0.5 : 0.82);
+  const dy = crash ? -62 : 0;
   ctx.textAlign = 'center';
   ctx.fillStyle = o.kind === 'trap' ? '#7dffb0' : '#ffb35a';
   ctx.font = '800 40px ' + FONT;
@@ -969,12 +1013,12 @@ function stageShot(s, name) {
   if (name === 'play') {
     resetApproach(s, 1);
     s.screen = 'play';
-    s.plane.dist = 230;
-    s.plane.alt = idealAlt(230) + 2;
-    s.plane.x = -6;
-    s.plane.speed = 123;
-    s.plane.throttle = 0.64;
-    s.plane.bank = 0.12;
+    s.plane.dist = 215;
+    s.plane.alt = idealAlt(215) + 1.5;
+    s.plane.x = -4;
+    s.plane.speed = 118;
+    s.plane.throttle = 0.66;
+    s.plane.bank = 0.24;
     s.plane.heading = 271;
     s.gates[0].state = 'hit';
     s.gates[1].state = 'hit';
