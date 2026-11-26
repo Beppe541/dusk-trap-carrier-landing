@@ -381,8 +381,8 @@ function makeCam(s) {
   const trapped = s.phase === 'trap';
   return {
     x: p.x - p.bank * 3,
-    alt: p.alt + (trapped ? 3.1 : CAM_UP),
-    back: trapped ? 15 : CAM_BACK,
+    alt: p.alt + (trapped ? 8.5 : CAM_UP),
+    back: trapped ? 46 : CAM_BACK,
     horizon: 298 + p.pitch * 34 + clamp((p.alt - idealAlt(Math.max(0, p.dist))) * 0.35, -14, 14),
   };
 }
@@ -402,7 +402,7 @@ function addPoly(list, cam, pts, fill, opts = {}) {
     screen.push(q);
     depth += q.z;
   }
-  list.push({ pts: screen, depth: depth / pts.length, fill, stroke: opts.stroke || null, lw: opts.lw || 1, alpha: opts.alpha === undefined ? 1 : opts.alpha });
+  list.push({ pts: screen, depth: depth / pts.length + (opts.depthBias || 0), fill, stroke: opts.stroke || null, lw: opts.lw || 1, alpha: opts.alpha === undefined ? 1 : opts.alpha });
 }
 
 function drawPolys(ctx, list) {
@@ -533,28 +533,50 @@ function buildCarrier(s, cam, list) {
   const bow = stern + DECK_LEN;
   const hw = DECK_W / 2;
   const hullHw = hw + 3.5;
-  // Hull sides and stern.
-  addPoly(list, cam, [[stern, -hullHw, 0], [bow, -hullHw, 0], [bow, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#5d6d7e');
-  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, hullHw, 0]], '#6d7f92');
-  addPoly(list, cam, [[stern, -hullHw, 0], [stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [stern, hullHw, 0]], '#4c5a6a');
-  // Deck top.
-  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, -hw, DECK_ALT]], '#7e8b99', { stroke: 'rgba(255,244,180,0.95)', lw: 2 });
+  const bowHw = hw * 0.42; // tapered bow
+  const taperZ = bow - 46;
+  // In the trap phase the camera sits over the deck, so bias the carrier
+  // group nearer in paint order: the near ocean bands must not paint over
+  // the deck the plane is sitting on.
+  const db = s.phase === 'trap' ? -60 : 0;
+  // Hull sides with a tapered bow, stern transom, and a waterline stripe.
+  addPoly(list, cam, [[stern, -hullHw, 0], [taperZ, -hullHw, 0], [bow, -bowHw - 2, 2], [bow, -bowHw, DECK_ALT], [taperZ, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#5d6d7e', { depthBias: db });
+  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, bowHw + 2, 2], [taperZ, hullHw, 0]], '#6d7f92', { depthBias: db });
+  addPoly(list, cam, [[stern, -hullHw, 0], [stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [stern, hullHw, 0]], '#4c5a6a', { depthBias: db });
+  addPoly(list, cam, [[stern, -hullHw - 0.2, 3.2], [taperZ, -hullHw - 0.2, 3.2], [bow, -bowHw - 1.8, 4.2], [bow, -bowHw - 1.8, 6.4], [taperZ, -hullHw - 0.2, 5.6], [stern, -hullHw - 0.2, 5.6]], 'rgba(255,122,60,0.55)');
+  addPoly(list, cam, [[stern, hullHw + 0.2, 3.2], [stern, hullHw + 0.2, 5.6], [taperZ, hullHw + 0.2, 5.6], [bow, bowHw + 1.8, 6.4], [bow, bowHw + 1.8, 4.2], [taperZ, hullHw + 0.2, 3.2]], 'rgba(255,122,60,0.45)');
+  // Catwalk strips just outside the deck edge.
+  for (const side of [-1, 1]) {
+    addPoly(list, cam, [[stern, side * (hw + 1.6), DECK_ALT - 1.1], [taperZ, side * (hw + 1.6), DECK_ALT - 1.1], [bow - 6, side * (bowHw + 1.4), DECK_ALT - 1.1], [bow - 6, side * (bowHw + 0.2), DECK_ALT - 1.1], [taperZ, side * hw, DECK_ALT - 1.1], [stern, side * hw, DECK_ALT - 1.1]], '#54657a', { depthBias: db });
+  }
+  // Deck top with tapered bow.
+  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, -bowHw, DECK_ALT], [taperZ, -hw, DECK_ALT]], '#7e8b99', { stroke: 'rgba(255,244,180,0.95)', lw: 2, depthBias: db });
   // Angled landing strip shading.
-  addPoly(list, cam, [[stern + 6, -hw + 4, DECK_ALT + 0.06], [stern + 6, hw - 9, DECK_ALT + 0.06], [bow - 30, hw - 16, DECK_ALT + 0.06], [bow - 30, -hw + 11, DECK_ALT + 0.06]], 'rgba(255,255,255,0.05)');
+  addPoly(list, cam, [[stern + 6, -hw + 4, DECK_ALT + 0.06], [stern + 6, hw - 9, DECK_ALT + 0.06], [bow - 30, hw - 16, DECK_ALT + 0.06], [bow - 30, -hw + 11, DECK_ALT + 0.06]], 'rgba(255,255,255,0.05)', { depthBias: db });
+  // Deck plank seams so the deck surface reads under the aircraft.
+  for (let i = 0; i < 7; i += 1) {
+    const lat = -hw + 4 + i * ((DECK_W - 8) / 6);
+    addPoly(list, cam, [[stern + 2, lat - 0.25, DECK_ALT + 0.05], [stern + 2, lat + 0.25, DECK_ALT + 0.05], [bow - 4, lat + 0.25, DECK_ALT + 0.05], [bow - 4, lat - 0.25, DECK_ALT + 0.05]], 'rgba(40,52,70,0.35)', { depthBias: db });
+  }
   // Threshold stripes at the stern.
   for (let i = 0; i < 5; i += 1) {
     const lat = -hw + 5 + i * ((DECK_W - 10) / 4);
-    addPoly(list, cam, [[stern + 3, lat - 1.1, DECK_ALT + 0.08], [stern + 3, lat + 1.1, DECK_ALT + 0.08], [stern + 17, lat + 1.1, DECK_ALT + 0.08], [stern + 17, lat - 1.1, DECK_ALT + 0.08]], 'rgba(255,248,220,0.95)');
+    addPoly(list, cam, [[stern + 3, lat - 1.1, DECK_ALT + 0.08], [stern + 3, lat + 1.1, DECK_ALT + 0.08], [stern + 17, lat + 1.1, DECK_ALT + 0.08], [stern + 17, lat - 1.1, DECK_ALT + 0.08]], 'rgba(255,248,220,0.95)', { depthBias: db });
   }
   // Centreline dashes.
   for (let i = 0; i < 9; i += 1) {
     const d0 = stern + 22 + i * 26;
-    addPoly(list, cam, [[d0, -0.8, DECK_ALT + 0.08], [d0, 0.8, DECK_ALT + 0.08], [d0 + 12, 0.8, DECK_ALT + 0.08], [d0 + 12, -0.8, DECK_ALT + 0.08]], 'rgba(255,240,200,0.9)');
+    addPoly(list, cam, [[d0, -0.8, DECK_ALT + 0.08], [d0, 0.8, DECK_ALT + 0.08], [d0 + 12, 0.8, DECK_ALT + 0.08], [d0 + 12, -0.8, DECK_ALT + 0.08]], 'rgba(255,240,200,0.9)', { depthBias: db });
   }
-  // Arrestor wires.
+  // Touchdown zone lines flanking the centreline.
+  for (const side of [-1, 1]) {
+    addPoly(list, cam, [[stern + 20, side * 5.4 - 0.5, DECK_ALT + 0.08], [stern + 20, side * 5.4 + 0.5, DECK_ALT + 0.08], [stern + 92, side * 5.4 + 0.5, DECK_ALT + 0.08], [stern + 92, side * 5.4 - 0.5, DECK_ALT + 0.08]], 'rgba(255,248,220,0.85)', { depthBias: db });
+  }
+  // Arrestor wires across the landing strip only, slightly raised so they
+  // read at distance.
   for (let i = 0; i < 4; i += 1) {
     const d0 = stern + 28 + i * 12;
-    addPoly(list, cam, [[d0, -hw + 3, DECK_ALT + 0.09], [d0, hw - 3, DECK_ALT + 0.09], [d0 + 0.7, hw - 3, DECK_ALT + 0.09], [d0 + 0.7, -hw + 3, DECK_ALT + 0.09]], 'rgba(12,16,28,0.95)');
+    addPoly(list, cam, [[d0, -13, DECK_ALT + 0.09], [d0, 13, DECK_ALT + 0.09], [d0 + 1.0, 13, DECK_ALT + 0.09], [d0 + 1.0, -13, DECK_ALT + 0.09]], 'rgba(12,16,28,0.95)', { depthBias: db - 20 });
   }
   // Island superstructure (starboard, near the bow): a small box plus mast.
   const iz = bow - 54;
@@ -563,10 +585,26 @@ function buildCarrier(s, cam, list) {
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17]], '#93a3b5');
   addPoly(list, cam, [[iz - 9, ix + 3.4, DECK_ALT], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT]], '#667789');
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#a7b6c7');
-  // Mast + beacon + lit windows as glow quads.
+  // Bridge window band wrapping the island front and inboard face.
+  addPoly(list, cam, [[iz - 9.1, ix - 3.4, DECK_ALT + 12.6], [iz - 9.1, ix + 3.4, DECK_ALT + 12.6], [iz - 9.1, ix + 3.4, DECK_ALT + 15.2], [iz - 9.1, ix - 3.4, DECK_ALT + 15.2]], '#22304a');
+  addPoly(list, cam, [[iz - 9, ix - 3.5, DECK_ALT + 12.6], [iz + 9, ix - 3.5, DECK_ALT + 12.6], [iz + 9, ix - 3.5, DECK_ALT + 15.2], [iz - 9, ix - 3.5, DECK_ALT + 15.2]], '#2b3d5c');
+  // Funnel aft of the island with a dark cap.
+  const fz = iz - 16;
+  addPoly(list, cam, [[fz - 4, ix - 2.2, DECK_ALT], [fz + 4, ix - 2.2, DECK_ALT], [fz + 4, ix - 2.2, DECK_ALT + 11], [fz - 4, ix - 2.2, DECK_ALT + 11]], '#6d7f92');
+  addPoly(list, cam, [[fz - 4, ix - 2.2, DECK_ALT + 11], [fz + 4, ix - 2.2, DECK_ALT + 11], [fz + 4, ix + 2.2, DECK_ALT + 11], [fz - 4, ix + 2.2, DECK_ALT + 11]], '#2e3442');
+  addPoly(list, cam, [[fz - 4, ix - 2.2, DECK_ALT], [fz - 4, ix - 2.2, DECK_ALT + 11], [fz - 4, ix + 2.2, DECK_ALT + 11], [fz - 4, ix + 2.2, DECK_ALT]], '#8fa0b5');
+  // Mast with yardarms, radar bar, beacon + lit windows.
   const mastTop = proj(cam, iz, ix, DECK_ALT + 30);
   const mastBase = proj(cam, iz, ix, DECK_ALT + 17);
   list.push({ pts: [{ x: mastBase.x - 1, y: mastBase.y }, { x: mastBase.x + 1, y: mastBase.y }, { x: mastTop.x + 1, y: mastTop.y }, { x: mastTop.x - 1, y: mastTop.y }], depth: mastBase.z, fill: '#39445f', stroke: null, lw: 1, alpha: 1 });
+  for (const [hgt, half] of [[24, 5.5], [27.5, 4]]) {
+    const c = proj(cam, iz, ix, DECK_ALT + hgt);
+    const wpx = Math.max(3, c.f * half);
+    list.push({ pts: [{ x: c.x - wpx, y: c.y - 0.8 }, { x: c.x + wpx, y: c.y - 0.8 }, { x: c.x + wpx, y: c.y + 0.8 }, { x: c.x - wpx, y: c.y + 0.8 }], depth: c.z, fill: '#39445f', stroke: null, lw: 1, alpha: 1 });
+  }
+  const radar = proj(cam, iz + 2.5, ix, DECK_ALT + 19.5);
+  const rw = Math.max(4, radar.f * 4.2);
+  list.push({ pts: [{ x: radar.x - rw, y: radar.y - 1.6 }, { x: radar.x + rw, y: radar.y - 1.6 }, { x: radar.x + rw, y: radar.y + 1.6 }, { x: radar.x - rw, y: radar.y + 1.6 }], depth: radar.z, fill: '#c8d4e4', stroke: null, lw: 1, alpha: 1 });
   ctxGlow(list, mastTop, 'rgba(255,120,110,0.95)', Math.max(1.4, mastTop.f * 0.5));
   for (let r = 0; r < 3; r += 1) {
     for (let c = 0; c < 2; c += 1) {
@@ -574,21 +612,59 @@ function buildCarrier(s, cam, list) {
       ctxGlow(list, q, 'rgba(255,224,150,0.9)', Math.max(1, q.f * 0.45));
     }
   }
-  // Deck edge lights, plus a bright threshold light bar across the stern.
+  // Deck edge lights tight to the deck edge, plus a soft threshold light
+  // bar across the stern. Radii are capped so close-range lights stay small.
   for (let i = 0; i <= 12; i += 1) {
     const d0 = stern + i * (DECK_LEN / 12);
     for (const side of [-1, 1]) {
-      const q = proj(cam, d0, side * (hw - 1), DECK_ALT + 0.4);
+      const q = proj(cam, d0, side * (hw - 0.5), DECK_ALT + 0.3);
       if (q.z < 3) continue;
-      ctxGlow(list, q, 'rgba(255,226,160,0.98)', Math.max(1.8, q.f * 0.75));
+      ctxGlow(list, q, 'rgba(255,226,160,0.95)', Math.min(5.5, Math.max(1.4, q.f * 0.5)));
     }
   }
   for (let i = 0; i < 7; i += 1) {
     const lat = -hw + 3 + i * ((DECK_W - 6) / 6);
-    const q = proj(cam, stern + 1.5, lat, DECK_ALT + 0.5);
+    const q = proj(cam, stern + 1.5, lat, DECK_ALT + 0.4);
     if (q.z < 3) continue;
-    ctxGlow(list, q, 'rgba(160,255,190,0.98)', Math.max(2, q.f * 0.8));
+    ctxGlow(list, q, 'rgba(150,240,180,0.9)', Math.min(5, Math.max(1.6, q.f * 0.45)));
   }
+}
+
+// Distant friendly fighters on a CAP orbit around the carrier, plus one
+// parked aircraft on the bow deck. Positions derive from s.time only, so
+// shot scenes stay deterministic.
+function buildCapAircraft(s, cam, list) {
+  const stern = s.plane.dist;
+  const centerA = stern + DECK_LEN * 0.55;
+  const drawFighter = (a0, x0, alt0, fa, fx, scale) => {
+    const fl = Math.hypot(fa, fx) || 1;
+    const fA = fa / fl; const fX = fx / fl;
+    const rA = -fX; const rX = fA;
+    const V = (lx, ly, lz) => [a0 + (fA * lz + rA * lx) * scale, x0 + (fX * lz + rX * lx) * scale, alt0 + ly * scale];
+    // Wings with the squadron's orange tip stripe.
+    addPoly(list, cam, [V(-6.4, 0.15, 0.5), V(6.4, 0.15, 0.5), V(6.4, 0.15, -1.1), V(-6.4, 0.15, -1.1)], '#478fd2');
+    addPoly(list, cam, [V(4.6, 0.22, 0.45), V(5.5, 0.22, 0.45), V(5.5, 0.22, -1.05), V(4.6, 0.22, -1.05)], '#ff7a3c');
+    addPoly(list, cam, [V(-5.5, 0.22, 0.45), V(-4.6, 0.22, 0.45), V(-4.6, 0.22, -1.05), V(-5.5, 0.22, -1.05)], '#ff7a3c');
+    // Fuselage, tailplane, fin, canopy.
+    addPoly(list, cam, [V(0, 0.5, 5.2), V(0.85, 0, 1.2), V(0.6, -0.2, -4.6), V(-0.6, -0.2, -4.6), V(-0.85, 0, 1.2)], '#5b93cf');
+    addPoly(list, cam, [V(-2.2, 0.1, -4.2), V(2.2, 0.1, -4.2), V(1.9, 0.1, -5.2), V(-1.9, 0.1, -5.2)], '#3573b8');
+    addPoly(list, cam, [V(0, 0.3, -4.0), V(0, 1.5, -4.9), V(0, 0.3, -5.4)], '#ff7a3c');
+    addPoly(list, cam, [V(-0.4, 0.55, 1.0), V(0.4, 0.55, 1.0), V(0.3, 0.95, 2.0), V(-0.3, 0.95, 2.0)], 'rgba(170,220,255,0.9)');
+    // Prop blur at the nose.
+    const nose = proj(cam, ...V(0, 0.2, 5.5));
+    if (nose.z >= 3) ctxGlow(list, nose, 'rgba(235,242,255,0.35)', Math.max(1.6, nose.f * 1.5 * scale));
+  };
+  for (let i = 0; i < 2; i += 1) {
+    const ang = s.time * 0.14 + i * Math.PI * 0.92 + 0.7;
+    const rad = 118 + i * 38;
+    const a0 = centerA + Math.cos(ang) * rad;
+    const x0 = Math.sin(ang) * rad * 0.82;
+    const alt0 = 56 + i * 13 + Math.sin(ang * 2) * 3;
+    // Tangent heading for a counter-clockwise orbit.
+    drawFighter(a0, x0, alt0, -Math.sin(ang), Math.cos(ang) * 0.82, 1.35);
+  }
+  // Parked aircraft on the starboard bow deck, clear of the landing strip.
+  drawFighter(stern + 186, DECK_W / 2 - 7.5, DECK_ALT + 1.1, 1, 0.18, 0.95);
 }
 
 function buildGates(s, cam, list) {
@@ -623,14 +699,32 @@ function buildGates(s, cam, list) {
 function buildParticles(s, cam, list) {
   for (const pt of s.particles) {
     const ahead = s.plane.dist - pt.dist;
+    // Particles behind the aircraft sit between camera and plane and render
+    // as huge clipped blobs; only draw what is ahead of the aircraft.
+    if (ahead < 1.5) continue;
     const q = proj(cam, ahead, pt.x, pt.alt);
     if (q.z < 4) continue;
-    const maxR = pt.kind === 'smoke' ? 36 : pt.kind === 'spray' ? 42 : 18;
+    const maxR = pt.kind === 'smoke' ? 13 : pt.kind === 'spray' ? 42 : 14;
     const r = Math.min(Math.max(1.5, pt.size * q.f * 1.15), maxR);
-    const alpha = pt.kind === 'smoke' ? clamp(pt.life * 0.34, 0, 0.56) : pt.kind === 'spray' ? clamp(pt.life * 0.62, 0, 0.88) : clamp(pt.life * 0.9, 0, 0.95);
+    const alpha = pt.kind === 'smoke' ? clamp(pt.life * 0.5, 0, 0.72) : pt.kind === 'spray' ? clamp(pt.life * 0.62, 0, 0.88) : clamp(pt.life * 0.9, 0, 0.95);
     const fill = pt.kind === 'spray' ? '#ffffff' : pt.kind === 'ember' ? '#ff9a2e' : pt.kind === 'spark' ? '#ffe27a' : pt.kind === 'puff' ? '#2b2f38' : '#15171c';
     const pts = [];
-    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; pts.push({ x: q.x + Math.cos(a) * r, y: q.y + Math.sin(a) * r }); }
+    if (pt.kind === 'ember' || pt.kind === 'spark') {
+      // Shard-like streak instead of a regular octagon coin.
+      const ang = Math.atan2(-(pt.valt || 1), (pt.vx || 1));
+      const len = r * 1.6;
+      const px = Math.cos(ang); const py = Math.sin(ang);
+      pts.push({ x: q.x + px * len, y: q.y + py * len });
+      pts.push({ x: q.x - px * len * 0.4 - py * r * 0.55, y: q.y - py * len * 0.4 + px * r * 0.55 });
+      pts.push({ x: q.x - px * len * 0.4 + py * r * 0.55, y: q.y - py * len * 0.4 - px * r * 0.55 });
+    } else {
+      // Slightly irregular puff outline so smoke does not read as a coin.
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const rr = r * (0.84 + 0.16 * Math.sin(i * 2.7 + pt.x * 1.3 + pt.dist));
+        pts.push({ x: q.x + Math.cos(a) * rr, y: q.y + Math.sin(a) * rr });
+      }
+    }
     list.push({ pts, depth: q.z, fill, stroke: null, lw: 1, alpha });
   }
 }
@@ -703,10 +797,10 @@ function buildAircraft(s, cam, list) {
   const disc = [];
   for (let i = 0; i < 20; i += 1) {
     const a = (i / 20) * Math.PI * 2;
-    disc.push(V(Math.cos(a) * 1.45, Math.sin(a) * 1.45, 5.0));
+    disc.push(V(Math.cos(a) * 1.32, Math.sin(a) * 1.32, 5.0));
   }
-  const propAlpha = s.sputter ? 0.04 + Math.abs(Math.sin(p.propAngle)) * 0.06 : 0.08 + s.thrust * 0.08;
-  addPoly(list, cam, disc, 'rgba(230,238,255,' + propAlpha.toFixed(3) + ')', { stroke: 'rgba(240,246,255,' + (propAlpha + 0.15).toFixed(3) + ')', lw: 1.6 });
+  const propAlpha = s.sputter ? 0.03 + Math.abs(Math.sin(p.propAngle)) * 0.04 : 0.05 + s.thrust * 0.05;
+  addPoly(list, cam, disc, 'rgba(230,238,255,' + propAlpha.toFixed(3) + ')', { stroke: 'rgba(240,246,255,' + (propAlpha + 0.08).toFixed(3) + ')', lw: 1.4 });
   if (s.sputter) {
     const a = p.propAngle;
     const dx = Math.cos(a) * 1.6; const dy = Math.sin(a) * 1.6;
@@ -757,6 +851,7 @@ function drawScene(ctx, s) {
   buildOcean(s, cam, list);
   buildIslands(s, cam, list);
   buildCarrier(s, cam, list);
+  buildCapAircraft(s, cam, list);
   buildGates(s, cam, list);
   buildParticles(s, cam, list);
   if (s.phase === 'crash' || (s.outcome && s.outcome.kind === 'crash')) buildDebris(s, cam, list);
@@ -855,19 +950,8 @@ function drawHUD(ctx, s) {
   const hits = s.gates.filter((g) => g.state === 'hit').length;
   ctx.fillText('BEST ' + s.best + '   GATES ' + hits + '/3   TRAPS ' + s.traps, W - 304, 92);
 
-  // Meatball: glide-slope indicator at centre-left of the deck picture.
+  // Glide-slope error, shown by the meatball instrument in the bottom strip.
   const err = p.alt - idealAlt(p.dist);
-  const mx = W / 2 + 128;
-  const my = 268;
-  ctx.fillStyle = 'rgba(8,12,26,0.6)';
-  ctx.fillRect(mx - 16, my - 64, 32, 128);
-  ctx.strokeStyle = 'rgba(150,185,255,0.4)';
-  ctx.strokeRect(mx - 16, my - 64, 32, 128);
-  ctx.fillStyle = '#7dffb0';
-  ctx.fillRect(mx - 16, my - 3, 32, 6);
-  const ballY = my + clamp(-err * 2.2, -56, 56);
-  ctx.fillStyle = Math.abs(err) <= 5 ? '#ffd76a' : '#ff9a5a';
-  ctx.beginPath(); ctx.arc(mx, ballY, 9, 0, Math.PI * 2); ctx.fill();
 
   // Warnings.
   const warns = [];
@@ -921,6 +1005,22 @@ function drawHUD(ctx, s) {
   ctx.font = '600 12px ' + FONT;
   ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
   ctx.fillText('Arrows / WASD / mouse steer · P pause · R restart', 600, H - 24);
+  // Meatball instrument: compact glide-slope track anchored in the strip.
+  const mx = 884;
+  const my = H - 54;
+  ctx.fillStyle = 'rgba(16,24,48,0.9)';
+  ctx.fillRect(mx - 9, my - 32, 18, 64);
+  ctx.strokeStyle = 'rgba(150,185,255,0.45)';
+  ctx.strokeRect(mx - 9, my - 32, 18, 64);
+  ctx.fillStyle = '#7dffb0';
+  ctx.fillRect(mx - 9, my - 2, 18, 4);
+  const ballY = my + clamp(-err * 1.15, -25, 25);
+  ctx.fillStyle = Math.abs(err) <= 5 ? '#ffd76a' : '#ff9a5a';
+  ctx.beginPath(); ctx.arc(mx, ballY, 5.5, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#9fc4ff';
+  ctx.font = '700 10px ' + FONT;
+  ctx.textAlign = 'center';
+  ctx.fillText('BALL', mx, my - 38);
   // Approach cue text.
   ctx.textAlign = 'right';
   ctx.fillStyle = '#cfe0ff';
@@ -1045,7 +1145,7 @@ function stageShot(s, name) {
     s.messageT = 2;
     s.time = 22;
     for (let i = 0; i < 6; i += 1) {
-      s.particles.push({ x: 10 + (s.rng() - 0.5) * 6, alt: s.plane.alt + s.rng() * 2, dist: 306 + i * 7, life: 1.2, size: 1.4 + s.rng() * 1.6, kind: i % 3 === 0 ? 'ember' : 'smoke' });
+      s.particles.push({ x: 10 + (i % 2 ? -1.6 : 1.6) + (s.rng() - 0.5) * 1.2, alt: s.plane.alt + 0.3 + s.rng() * 0.7, dist: 297 - i * 0.8, life: 1.2, size: 0.55 + s.rng() * 0.45, kind: i === 2 ? 'ember' : 'smoke', vx: (s.rng() - 0.5) * 3, valt: 1.4 });
     }
     return;
   }
@@ -1054,7 +1154,7 @@ function stageShot(s, name) {
     s.screen = 'play';
     s.phase = 'trap';
     s.phaseT = 0.4;
-    s.plane.dist = -16;
+    s.plane.dist = -40;
     s.plane.alt = DECK_ALT + 0.4;
     s.plane.x = 2;
     s.plane.speed = 64;
@@ -1067,7 +1167,7 @@ function stageShot(s, name) {
     s.messageT = 2;
     s.time = 38;
     for (let i = 0; i < 5; i += 1) {
-      s.particles.push({ x: 2 + (s.rng() - 0.5) * 14, alt: DECK_ALT + 1.5 + s.rng() * 2, dist: -26 - s.rng() * 8, life: 0.8, size: 0.7 + s.rng() * 0.9, kind: 'smoke' });
+      s.particles.push({ x: 2 + (s.rng() - 0.5) * 8, alt: DECK_ALT + 4.5 + i * 1.1, dist: -42 - i * 2, life: 0.8, size: 0.35 + s.rng() * 0.25, kind: 'smoke' });
     }
     return;
   }
