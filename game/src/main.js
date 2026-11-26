@@ -65,6 +65,9 @@ function createState(seed) {
     plane: null,
     gates: [],
     particles: [],
+    debris: [],
+    damage: [],
+    crashWater: false,
     outcome: null, // { kind, title, detail, points }
     phase: 'approach', // approach | trap | bolter | crash
     phaseT: 0,
@@ -94,6 +97,9 @@ function resetApproach(s, level) {
   };
   s.gates = GATES.map((g) => ({ ...g, alt: idealAlt(g.dist) + g.altOff, state: 'open' }));
   s.particles = [];
+  s.debris = [];
+  s.damage = [];
+  s.crashWater = false;
 }
 
 function gateScore(s) {
@@ -154,7 +160,9 @@ function step(s, input, dt) {
   }
   if (s.phase === 'crash') {
     s.phaseT += dt;
-    if (s.phaseT > 1.2) finish(s, 'crash', s.outcome && s.outcome.water ? 'DITCHED' : 'CRASHED', 'The approach ended in the sea spray. Try again.', 0);
+    updateDebris(s, dt);
+    if (s.phaseT < 1.7 && s.rng() < 0.55) crashPuff(s);
+    if (s.phaseT > 2.3) finish(s, 'crash', s.crashWater ? 'DITCHED' : 'CRASHED', s.crashWater ? 'The Kestrel broke apart in the sea spray.' : 'The Kestrel broke apart on deck.', 0);
     updateParticles(s, dt);
     return;
   }
@@ -196,7 +204,8 @@ function step(s, input, dt) {
 
   // Smoke / puffs.
   if (s.level === 3 && s.time % 0.05 < dt) {
-    s.particles.push({ x: p.x + 2, alt: p.alt, dist: p.dist + 6, life: 1.6, size: 3 + s.rng() * 4, kind: 'smoke' });
+    s.particles.push({ x: p.x + 2, alt: p.alt, dist: p.dist + 6, life: 1.9, size: 3.6 + s.rng() * 4.5, kind: 'smoke', valt: 1.9, vdist: 3 });
+    if (s.rng() < 0.22) s.particles.push({ x: p.x + 2, alt: p.alt, dist: p.dist + 5, life: 0.5, size: 0.8 + s.rng(), kind: 'ember', vx: (s.rng() - 0.5) * 3, valt: 1, vdist: 3, grav: 3 });
   }
   if (s.sputter && s.rng() < 0.3) {
     s.particles.push({ x: p.x, alt: p.alt + 1, dist: p.dist + 4, life: 0.7, size: 2 + s.rng() * 2, kind: 'puff' });
@@ -205,8 +214,7 @@ function step(s, input, dt) {
 
   // Endings.
   if (p.alt <= 1.5 && p.dist > 30) {
-    s.phase = 'crash'; s.phaseT = 0; s.outcome = { water: true };
-    splash(s);
+    startCrash(s, true);
     return;
   }
   if (p.dist <= 0) {
@@ -222,8 +230,7 @@ function step(s, input, dt) {
       s.outcome = { wire, bonus: centreBonus + speedBonus };
       touchdownSmoke(s);
     } else if (relAlt <= 1.2 && p.vs < -7) {
-      s.phase = 'crash'; s.phaseT = 0; s.outcome = { water: false };
-      touchdownSmoke(s);
+      startCrash(s, false);
     } else {
       s.phase = 'bolter'; s.phaseT = 0;
       s.message = relAlt > 6 ? 'WAVE OFF — TOO HIGH' : !centred ? 'WAVE OFF — OFF CENTRELINE' : 'BOLTER';
@@ -232,9 +239,94 @@ function step(s, input, dt) {
   }
 }
 
+function startCrash(s, water) {
+  const p = s.plane;
+  s.phase = 'crash';
+  s.phaseT = 0;
+  s.crashWater = water;
+  s.outcome = { water };
+  s.damage = water ? ['WING', 'ENGINE', 'FUSELAGE', 'TAIL'] : ['WING', 'ENGINE', 'FUSELAGE', 'PROP'];
+  s.message = water ? 'DITCHING — BRACE' : 'DECK CRASH';
+  s.messageT = 2.2;
+  spawnDebris(s, water);
+  if (water) splash(s); else deckImpact(s);
+}
+
+function spawnDebris(s, water) {
+  const p = s.plane;
+  const fwd = -Math.max(14, p.speed * 0.514 * 0.5); // dist falls as wreckage travels forward
+  const baseAlt = water ? Math.max(1.2, p.alt) : DECK_ALT + 0.7;
+  const mk = (name, lx, ly, lz, w, h, d, color, dark, top, spread) => ({
+    name,
+    x: p.x + lx, alt: baseAlt + ly, dist: p.dist - lz,
+    vx: lx * spread + (s.rng() - 0.5) * 3,
+    valt: 2.2 + s.rng() * 3.4,
+    vdist: fwd * (0.72 + s.rng() * 0.35),
+    roll: p.bank + (s.rng() - 0.5) * 0.5, pitch: (s.rng() - 0.5) * 0.5, yaw: (s.rng() - 0.5) * 0.4,
+    vr: (s.rng() - 0.5) * 5, vp: (s.rng() - 0.5) * 4, vy: (s.rng() - 0.5) * 3,
+    w, h, d, color, dark, top, float: false, bob: s.rng() * Math.PI * 2,
+  });
+  s.debris = [
+    mk('left wing', -3.4, 0.1, 0.1, 5.8, 0.34, 1.9, '#2f6fb4', '#1d4e82', '#4d97d8', 1.15),
+    mk('right wing', 3.4, 0.1, 0.1, 5.8, 0.34, 1.9, '#2f6fb4', '#1d4e82', '#4d97d8', 1.15),
+    mk('fuselage front', 0, 0.15, 2.5, 1.7, 1.5, 3.4, '#315f9e', '#21456f', '#5b93cf', 0.25),
+    mk('fuselage rear', 0.3, 0, -2.2, 1.5, 1.3, 3.0, '#2b568e', '#1c3d63', '#4d83bd', 0.4),
+    mk('tail', -0.2, 0.35, -5.0, 3.4, 0.3, 1.4, '#ff7a3c', '#c6501f', '#ffa06b', 0.7),
+    mk('prop', 0, 0.1, 5.2, 3.6, 0.2, 0.24, '#20242e', '#11141b', '#3a4050', 0.2),
+    mk('canopy', 0, 0.8, 1.6, 1.0, 0.55, 1.6, '#bfe9ff', '#7fb8d8', '#e6f7ff', 0.5),
+  ];
+}
+
+function updateDebris(s, dt) {
+  const floor = s.crashWater ? 0.35 : DECK_ALT + 0.35;
+  for (const d of s.debris) {
+    if (d.float) {
+      d.alt = 0.35 + Math.sin(s.time * 2 + d.bob) * 0.08;
+      d.roll += d.vr * dt * 0.08;
+      continue;
+    }
+    d.x += d.vx * dt;
+    d.dist += d.vdist * dt;
+    d.alt += d.valt * dt;
+    d.valt -= 9.8 * dt;
+    d.roll += d.vr * dt;
+    d.pitch += d.vp * dt;
+    d.yaw += d.vy * dt;
+    if (d.alt <= floor) {
+      d.alt = floor;
+      if (s.crashWater) {
+        d.float = true;
+        d.vx *= 0.2; d.vdist *= 0.2; d.valt = 0;
+      } else {
+        d.valt = Math.abs(d.valt) * 0.16;
+        d.vx *= 0.55; d.vdist *= 0.55; d.vr *= 0.45; d.vp *= 0.45; d.vy *= 0.45;
+      }
+    }
+  }
+}
+
+function crashPuff(s) {
+  const p = s.plane;
+  const alt = s.crashWater ? 1.2 : DECK_ALT + 1.2;
+  s.particles.push({ x: p.x + (s.rng() - 0.5) * 12, alt, dist: p.dist - s.rng() * 18, life: 1.5, size: 3 + s.rng() * 4, kind: 'smoke', vx: (s.rng() - 0.5) * 2, valt: 2.4, vdist: -3 });
+  if (s.rng() < 0.5) s.particles.push({ x: p.x + (s.rng() - 0.5) * 10, alt: alt + 0.5, dist: p.dist - s.rng() * 14, life: 0.55, size: 0.8 + s.rng(), kind: 'ember', vx: (s.rng() - 0.5) * 8, valt: 3 + s.rng() * 4, vdist: -5, grav: 7 });
+}
+
 function splash(s) {
-  for (let i = 0; i < 26; i += 1) {
-    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 16, alt: 2 + s.rng() * 8, dist: s.plane.dist, life: 1.1, size: 3 + s.rng() * 5, kind: 'spray' });
+  for (let i = 0; i < 78; i += 1) {
+    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 24, alt: 0.6 + s.rng() * 2, dist: s.plane.dist + (s.rng() - 0.5) * 10, life: 0.9 + s.rng() * 0.7, size: 2.4 + s.rng() * 4.5, kind: 'spray', vx: (s.rng() - 0.5) * 16, valt: 7 + s.rng() * 13, vdist: -4 - s.rng() * 9, grav: 13 });
+  }
+  for (let i = 0; i < 16; i += 1) {
+    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 16, alt: 1.4 + s.rng() * 3, dist: s.plane.dist - s.rng() * 8, life: 1.7, size: 3.4 + s.rng() * 4, kind: 'smoke', vx: (s.rng() - 0.5) * 3, valt: 2.2, vdist: -4 });
+  }
+}
+
+function deckImpact(s) {
+  for (let i = 0; i < 54; i += 1) {
+    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 18, alt: DECK_ALT + 0.6 + s.rng() * 1.6, dist: s.plane.dist - s.rng() * 16, life: 0.35 + s.rng() * 0.5, size: 0.7 + s.rng() * 1.1, kind: 'spark', vx: (s.rng() - 0.5) * 22, valt: 3 + s.rng() * 8, vdist: -8 - s.rng() * 12, grav: 11 });
+  }
+  for (let i = 0; i < 22; i += 1) {
+    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 14, alt: DECK_ALT + 1 + s.rng() * 3, dist: s.plane.dist - s.rng() * 18, life: 1.8, size: 3 + s.rng() * 4.5, kind: i % 4 === 0 ? 'ember' : 'smoke', vx: (s.rng() - 0.5) * 4, valt: 2.6 + s.rng() * 2, vdist: -5, grav: i % 4 === 0 ? 6 : 0 });
   }
 }
 
@@ -247,8 +339,13 @@ function touchdownSmoke(s) {
 function updateParticles(s, dt) {
   for (const pt of s.particles) {
     pt.life -= dt;
-    pt.alt += (pt.kind === 'smoke' ? 1.6 : 0.4) * dt;
-    pt.size += 3.2 * dt;
+    pt.x += (pt.vx || 0) * dt;
+    pt.dist += (pt.vdist || 0) * dt;
+    const rise = pt.valt === undefined ? (pt.kind === 'smoke' ? 1.6 : 0.4) : pt.valt;
+    pt.alt += rise * dt;
+    if (pt.grav) pt.valt = rise - pt.grav * dt;
+    if (pt.kind === 'spray' && pt.alt < 0.25) pt.alt = 0.25;
+    pt.size += (pt.kind === 'smoke' ? 4.4 : 2.4) * dt;
   }
   s.particles = s.particles.filter((pt) => pt.life > 0);
 }
@@ -260,8 +357,8 @@ function updateParticles(s, dt) {
 // every scene element is projected through it and painted far-to-near as flat polygons.
 
 const FOCAL = 1150;
-const CAM_BACK = 30; // metres behind the plane
-const CAM_UP = 5.2; // metres above the plane
+const CAM_BACK = 24; // metres behind the plane
+const CAM_UP = 4.2; // metres above the plane
 
 function makeCam(s) {
   const p = s.plane;
@@ -308,39 +405,39 @@ function drawPolys(ctx, list) {
 function drawSky(ctx, s, cam) {
   const hz = cam.horizon;
   const g = ctx.createLinearGradient(0, 0, 0, hz + 70);
-  g.addColorStop(0, '#141d45');
-  g.addColorStop(0.42, '#3d3a6e');
-  g.addColorStop(0.72, '#9a5570');
-  g.addColorStop(0.92, '#e8835a');
-  g.addColorStop(1, '#f7b267');
+  g.addColorStop(0, '#79c9f2');
+  g.addColorStop(0.42, '#bfeaff');
+  g.addColorStop(0.72, '#e8f7ff');
+  g.addColorStop(0.92, '#ffe7bd');
+  g.addColorStop(1, '#fff3cf');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, hz + 70);
   for (const st of s.stars) {
-    ctx.globalAlpha = st.a * clamp(1 - st.y / 220, 0, 1);
-    ctx.fillStyle = '#e8ecff';
+    ctx.globalAlpha = st.a * 0.08 * clamp(1 - st.y / 220, 0, 1);
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
   const sun = proj(cam, 4000, -420, 26);
   const glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 280);
-  glow.addColorStop(0, 'rgba(255,214,150,0.95)');
-  glow.addColorStop(0.18, 'rgba(255,170,90,0.5)');
-  glow.addColorStop(1, 'rgba(255,140,80,0)');
+  glow.addColorStop(0, 'rgba(255,244,190,0.95)');
+  glow.addColorStop(0.18, 'rgba(255,226,150,0.45)');
+  glow.addColorStop(1, 'rgba(255,226,150,0)');
   ctx.fillStyle = glow;
   ctx.fillRect(sun.x - 300, sun.y - 300, 600, 600);
-  ctx.fillStyle = '#ffd9a0';
+  ctx.fillStyle = '#fff6cf';
   ctx.beginPath(); ctx.arc(sun.x, sun.y, 20, 0, Math.PI * 2); ctx.fill();
   for (const c of s.clouds) {
     const drift = ((s.time * (2 + c.layer * 5)) % (W + 400));
     const x = ((c.x + drift) % (W + 400)) - 200;
-    ctx.globalAlpha = c.a;
-    ctx.fillStyle = c.layer > 0.55 ? '#2c2a55' : '#6e4460';
+    ctx.globalAlpha = Math.min(0.72, c.a + 0.28);
+    ctx.fillStyle = c.layer > 0.55 ? '#ffffff' : '#eaf7ff';
     ctx.beginPath();
     ctx.ellipse(x, c.y, c.w / 2, 10 + c.layer * 12, 0, 0, Math.PI * 2);
     ctx.ellipse(x + c.w * 0.22, c.y + 7, c.w / 3, 8 + c.layer * 9, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.globalAlpha = c.a * 0.55;
-    ctx.fillStyle = '#f2a56b';
+    ctx.globalAlpha = c.a * 0.35;
+    ctx.fillStyle = '#ffd9a8';
     ctx.beginPath(); ctx.ellipse(x, c.y + 9 + c.layer * 8, c.w / 2.2, 3.5, 0, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -353,23 +450,23 @@ function buildOcean(s, cam, list) {
     const z0 = bands[i];
     const z1 = bands[i + 1];
     const half = z1 * 1.35 + 60;
-    const shade = i % 2 === 0 ? '#22335f' : '#1d2c56';
+    const shade = i % 2 === 0 ? '#16b8c7' : '#0fa8bd';
     addPoly(list, cam, [[z0, -half, 0], [z0, half, 0], [z1, half, 0], [z1, -half, 0]], shade);
     // Wave glints: short lighter quads scattered deterministically per band.
     for (let k = 0; k < 4; k += 1) {
       const gx = -half + ((k * 0.27 + (i % 5) * 0.11) % 1) * half * 2;
       const gz = z0 + (z1 - z0) * (0.3 + 0.16 * k);
       const gw = 14 + i * 4;
-      addPoly(list, cam, [[gz, gx - gw, 0.15], [gz, gx + gw, 0.15], [gz + 3 + i, gx + gw * 0.7, 0.15], [gz + 3 + i, gx - gw * 0.7, 0.15]], 'rgba(170,200,255,0.20)');
+      addPoly(list, cam, [[gz, gx - gw, 0.15], [gz, gx + gw, 0.15], [gz + 3 + i, gx + gw * 0.7, 0.15], [gz + 3 + i, gx - gw * 0.7, 0.15]], 'rgba(255,255,255,0.28)');
     }
   }
   // Sun glitter path on the water.
-  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,180,110,0.13)');
+  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,246,190,0.18)');
   // Carrier wake: foam widening from the stern back toward the camera.
   const stern = p.dist;
   const wakeEnd = stern - 340;
-  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.15, 0.25], [wakeEnd, -DECK_W * 1.15, 0.25]], 'rgba(220,235,255,0.30)');
-  addPoly(list, cam, [[stern, -3, 0.3], [stern, 3, 0.3], [wakeEnd, 7, 0.3], [wakeEnd, -7, 0.3]], 'rgba(240,248,255,0.35)');
+  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.15, 0.25], [wakeEnd, -DECK_W * 1.15, 0.25]], 'rgba(255,255,255,0.42)');
+  addPoly(list, cam, [[stern, -3, 0.3], [stern, 3, 0.3], [wakeEnd, 7, 0.3], [wakeEnd, -7, 0.3]], 'rgba(255,255,255,0.5)');
 }
 
 function buildIslands(s, cam, list) {
@@ -377,12 +474,13 @@ function buildIslands(s, cam, list) {
   const ridge = [[-720, 0], [-560, 70], [-430, 44], [-330, 96], [-240, 58], [-170, 22], [-120, 0]];
   const pts = ridge.map(([x, alt]) => [2100 - Math.abs(x) * 0.35, x, alt]);
   pts.push([1900, -120, 0], [1900, -720, 0]);
-  addPoly(list, cam, pts, '#232046');
+  addPoly(list, cam, pts, '#4fae62', { stroke: 'rgba(255,255,255,0.35)', lw: 1.2 });
   const pts2 = ridge.map(([x, alt]) => [2150 - Math.abs(x) * 0.35, x + 26, alt * 0.72]);
   pts2.push([1950, -90, 0], [1950, -690, 0]);
-  addPoly(list, cam, pts2, '#2b2752');
+  addPoly(list, cam, pts2, '#6fc276');
   const islet = [[2400, 300, 0], [2350, 420, 26], [2300, 560, 12], [2280, 700, 0], [2450, 700, 0], [2480, 300, 0]];
-  addPoly(list, cam, islet, '#1b1838');
+  addPoly(list, cam, islet, '#58b96d', { stroke: 'rgba(255,255,255,0.3)', lw: 1.2 });
+  addPoly(list, cam, [[2380, 330, 1], [2330, 440, 1], [2305, 540, 1], [2320, 640, 1], [2420, 640, 1], [2440, 330, 1]], 'rgba(242,214,140,0.85)');
   // Lighthouse blink on the headland.
   if ((s.time % 2.4) < 0.35) {
     const q = proj(cam, 1980, -430, 52);
@@ -401,11 +499,11 @@ function buildCarrier(s, cam, list) {
   const hw = DECK_W / 2;
   const hullHw = hw + 3.5;
   // Hull sides and stern.
-  addPoly(list, cam, [[stern, -hullHw, 0], [bow, -hullHw, 0], [bow, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#161d31');
-  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, hullHw, 0]], '#1c243c');
-  addPoly(list, cam, [[stern, -hullHw, 0], [stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [stern, hullHw, 0]], '#121828');
+  addPoly(list, cam, [[stern, -hullHw, 0], [bow, -hullHw, 0], [bow, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#5d6d7e');
+  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, hullHw, 0]], '#6d7f92');
+  addPoly(list, cam, [[stern, -hullHw, 0], [stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [stern, hullHw, 0]], '#4c5a6a');
   // Deck top.
-  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, -hw, DECK_ALT]], '#454f68', { stroke: 'rgba(255,232,170,0.85)', lw: 1.6 });
+  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [bow, hw, DECK_ALT], [bow, -hw, DECK_ALT]], '#7e8b99', { stroke: 'rgba(255,244,180,0.95)', lw: 2 });
   // Angled landing strip shading.
   addPoly(list, cam, [[stern + 6, -hw + 4, DECK_ALT + 0.06], [stern + 6, hw - 9, DECK_ALT + 0.06], [bow - 30, hw - 16, DECK_ALT + 0.06], [bow - 30, -hw + 11, DECK_ALT + 0.06]], 'rgba(255,255,255,0.05)');
   // Threshold stripes at the stern.
@@ -426,10 +524,10 @@ function buildCarrier(s, cam, list) {
   // Island superstructure (starboard, near the bow): a small box plus mast.
   const iz = bow - 54;
   const ix = hw - 4.5;
-  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix - 3.4, DECK_ALT + 17]], '#232b42');
-  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17]], '#2d3752');
-  addPoly(list, cam, [[iz - 9, ix + 3.4, DECK_ALT], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT]], '#1a2138');
-  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#39445f');
+  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix - 3.4, DECK_ALT + 17]], '#7d8b9b');
+  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17]], '#93a3b5');
+  addPoly(list, cam, [[iz - 9, ix + 3.4, DECK_ALT], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT]], '#667789');
+  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#a7b6c7');
   // Mast + beacon + lit windows as glow quads.
   const mastTop = proj(cam, iz, ix, DECK_ALT + 30);
   const mastBase = proj(cam, iz, ix, DECK_ALT + 17);
@@ -483,10 +581,13 @@ function buildParticles(s, cam, list) {
     const ahead = s.plane.dist - pt.dist;
     const q = proj(cam, ahead, pt.x, pt.alt);
     if (q.z < 4) continue;
-    const maxR = pt.kind === 'smoke' ? 26 : 38;
+    const maxR = pt.kind === 'smoke' ? 36 : pt.kind === 'spray' ? 42 : 18;
     const r = Math.min(Math.max(1.5, pt.size * q.f * 1.15), maxR);
-    const alpha = pt.kind === 'smoke' ? clamp(pt.life * 0.22, 0, 0.30) : clamp(pt.life * 0.42, 0, 0.5);
-    list.push({ pts: [{ x: q.x - r, y: q.y - r }, { x: q.x + r, y: q.y - r }, { x: q.x + r, y: q.y + r }, { x: q.x - r, y: q.y + r }], depth: q.z, fill: pt.kind === 'spray' ? '#dff1ff' : pt.kind === 'puff' ? '#3a3f4d' : '#565d6e', stroke: null, lw: 1, alpha });
+    const alpha = pt.kind === 'smoke' ? clamp(pt.life * 0.34, 0, 0.56) : pt.kind === 'spray' ? clamp(pt.life * 0.62, 0, 0.88) : clamp(pt.life * 0.9, 0, 0.95);
+    const fill = pt.kind === 'spray' ? '#ffffff' : pt.kind === 'ember' ? '#ff9a2e' : pt.kind === 'spark' ? '#ffe27a' : pt.kind === 'puff' ? '#2b2f38' : '#15171c';
+    const pts = [];
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; pts.push({ x: q.x + Math.cos(a) * r, y: q.y + Math.sin(a) * r }); }
+    list.push({ pts, depth: q.z, fill, stroke: null, lw: 1, alpha });
   }
 }
 
@@ -506,7 +607,7 @@ function buildAircraft(s, cam, list) {
   };
   // Fuselage: octagonal sections from tail to nose.
   const sections = [
-    { z: -5.2, r: 0.42 }, { z: -2.4, r: 0.78 }, { z: 0.6, r: 0.92 }, { z: 3.0, r: 0.88 }, { z: 4.6, r: 0.55 },
+    { z: -5.4, r: 0.62 }, { z: -2.4, r: 1.08 }, { z: 0.6, r: 1.28 }, { z: 3.0, r: 1.2 }, { z: 4.7, r: 0.78 },
   ];
   const ringPts = sections.map((sec) => {
     const pts = [];
@@ -516,7 +617,7 @@ function buildAircraft(s, cam, list) {
     }
     return pts;
   });
-  const shades = ['#5d6884', '#525e7d', '#46506b', '#39415a', '#39415a', '#46506b', '#525e7d', '#5d6884'];
+  const shades = ['#5b93cf', '#4d83bd', '#315f9e', '#244a7d', '#244a7d', '#315f9e', '#4d83bd', '#5b93cf'];
   for (let si = 0; si < ringPts.length - 1; si += 1) {
     for (let i = 0; i < 8; i += 1) {
       const j = (i + 1) % 8;
@@ -524,21 +625,23 @@ function buildAircraft(s, cam, list) {
     }
   }
   // Spinner cone.
-  addPoly(list, cam, [V(0, 0, 5.5), V(0.4, 0.3, 4.6), V(-0.4, 0.3, 4.6)], '#39415a');
-  addPoly(list, cam, [V(0, 0, 5.5), V(-0.4, 0.3, 4.6), V(0, -0.45, 4.6)], '#2c3348');
+  addPoly(list, cam, [V(0, 0, 5.6), V(0.55, 0.4, 4.7), V(-0.55, 0.4, 4.7)], '#ff7a3c');
+  addPoly(list, cam, [V(0, 0, 5.6), V(-0.55, 0.4, 4.7), V(0, -0.6, 4.7)], '#c6501f');
   // Canopy.
   addPoly(list, cam, [V(-0.42, 0.62, 0.9), V(0.42, 0.62, 0.9), V(0.34, 1.02, 1.9), V(-0.34, 1.02, 1.9)], 'rgba(170,220,255,0.9)');
   addPoly(list, cam, [V(-0.34, 1.02, 1.9), V(0.34, 1.02, 1.9), V(0.2, 0.72, 2.7), V(-0.2, 0.72, 2.7)], 'rgba(200,235,255,0.85)');
   // Main wings with slight dihedral; top faces catch the dusk light.
   for (const side of [-1, 1]) {
-    addPoly(list, cam, [V(side * 0.6, -0.05, 1.1), V(side * 5.6, 0.42, 0.55), V(side * 5.6, 0.42, -0.75), V(side * 0.6, -0.05, -0.9)], side < 0 ? '#4c5670' : '#58637f');
-    addPoly(list, cam, [V(side * 5.6, 0.42, 0.55), V(side * 5.6, 0.28, 0.55), V(side * 5.6, 0.28, -0.75), V(side * 5.6, 0.42, -0.75)], '#39415a');
-    // Fictional wing stripe.
-    addPoly(list, cam, [V(side * 4.1, 0.34, 0.62), V(side * 4.7, 0.38, 0.6), V(side * 4.7, 0.38, -0.68), V(side * 4.1, 0.34, -0.7)], '#c8cfdd');
+    addPoly(list, cam, [V(side * 0.7, 0.02, 1.35), V(side * 6.9, 0.62, 0.75), V(side * 6.9, 0.62, -1.05), V(side * 0.7, 0.02, -1.15)], side < 0 ? '#3573b8' : '#478fd2');
+    addPoly(list, cam, [V(side * 0.7, -0.28, 1.2), V(side * 6.9, 0.34, 0.62), V(side * 6.9, 0.34, -0.92), V(side * 0.7, -0.28, -1.0)], '#21456f');
+    addPoly(list, cam, [V(side * 6.9, 0.62, 0.75), V(side * 6.9, 0.34, 0.62), V(side * 6.9, 0.34, -0.92), V(side * 6.9, 0.62, -1.05)], '#1d4e82');
+    // Saturated fictional wing stripe.
+    addPoly(list, cam, [V(side * 4.8, 0.52, 0.82), V(side * 5.7, 0.57, 0.8), V(side * 5.7, 0.57, -0.9), V(side * 4.8, 0.52, -0.92)], '#ff7a3c');
+    addPoly(list, cam, [V(side * 5.9, 0.59, 0.78), V(side * 6.45, 0.61, 0.77), V(side * 6.45, 0.61, -0.96), V(side * 5.9, 0.59, -0.95)], '#ffffff');
   }
   // Tailplane + fin.
-  addPoly(list, cam, [V(-1.9, 0.05, -4.5), V(1.9, 0.05, -4.5), V(1.7, 0.05, -5.3), V(-1.7, 0.05, -5.3)], '#46506b');
-  addPoly(list, cam, [V(0, 0.3, -4.2), V(0, 1.25, -4.9), V(0, 0.3, -5.4)], '#525e7d');
+  addPoly(list, cam, [V(-2.4, 0.08, -4.5), V(2.4, 0.08, -4.5), V(2.1, 0.08, -5.5), V(-2.1, 0.08, -5.5)], '#3573b8');
+  addPoly(list, cam, [V(0, 0.35, -4.2), V(0, 1.55, -5.0), V(0, 0.35, -5.6)], '#ff7a3c');
   // Landing gear + tailhook.
   for (const side of [-1, 1]) {
     addPoly(list, cam, [V(side * 1.1, -0.5, 0.5), V(side * 1.35, -1.55, 0.4), V(side * 1.55, -1.55, 0.4), V(side * 1.3, -0.5, 0.5)], '#20263a');
@@ -548,8 +651,8 @@ function buildAircraft(s, cam, list) {
   addPoly(list, cam, [V(-0.06, -0.35, -5.0), V(0.06, -0.35, -5.0), V(0.06, -0.95, -5.7), V(-0.06, -0.95, -5.7)], '#20263a');
   // Battle damage: dark holes on the right wing.
   if (s.level === 3) {
-    for (const [hx, hz, hr] of [[2.2, 0.1, 0.34], [3.0, -0.25, 0.26], [3.9, 0.05, 0.3], [1.8, -0.4, 0.2]]) {
-      addPoly(list, cam, [V(hx - hr, 0.30, hz - hr), V(hx + hr, 0.31, hz - hr), V(hx + hr, 0.32, hz + hr), V(hx - hr, 0.31, hz + hr)], '#141926');
+    for (const [hx, hz, hr] of [[2.4, 0.1, 0.38], [3.3, -0.3, 0.3], [4.3, 0.05, 0.34], [2.0, -0.45, 0.24]]) {
+      addPoly(list, cam, [V(hx - hr, 0.58, hz - hr), V(hx + hr, 0.59, hz - hr), V(hx + hr, 0.6, hz + hr), V(hx - hr, 0.59, hz + hr)], '#141926');
     }
   }
   // Propeller: translucent disc; on engine trouble it fades and blades show.
@@ -574,14 +677,36 @@ function buildAircraft(s, cam, list) {
   }
 }
 
+function buildDebris(s, cam, list) {
+  for (const d of s.debris) {
+    const cp = Math.cos(d.pitch); const sp = Math.sin(d.pitch);
+    const cr = Math.cos(d.roll); const sr = Math.sin(d.roll);
+    const cy = Math.cos(d.yaw); const sy = Math.sin(d.yaw);
+    const T = (lx, ly, lz) => {
+      const y1 = ly * cp - lz * sp;
+      const z1 = ly * sp + lz * cp;
+      const x2 = lx * cr - y1 * sr;
+      const y2 = lx * sr + y1 * cr;
+      const x3 = x2 * cy + z1 * sy;
+      const z2 = -x2 * sy + z1 * cy;
+      return [s.plane.dist - d.dist + z2, d.x + x3, d.alt + y2];
+    };
+    const hw = d.w / 2; const hh = d.h / 2; const hd = d.d / 2;
+    addPoly(list, cam, [T(-hw, hh, -hd), T(hw, hh, -hd), T(hw, hh, hd), T(-hw, hh, hd)], d.top, { stroke: 'rgba(20,30,45,0.35)', lw: 1 });
+    addPoly(list, cam, [T(-hw, -hh, hd), T(hw, -hh, hd), T(hw, hh, hd), T(-hw, hh, hd)], d.color);
+    addPoly(list, cam, [T(hw, -hh, -hd), T(hw, -hh, hd), T(hw, hh, hd), T(hw, hh, -hd)], d.dark);
+    addPoly(list, cam, [T(-hw, -hh, -hd), T(-hw, hh, -hd), T(-hw, hh, hd), T(-hw, -hh, hd)], d.dark);
+  }
+}
+
 function drawScene(ctx, s) {
   const cam = makeCam(s);
   drawSky(ctx, s, cam);
   // Ocean base fill below the horizon, then the 3D world.
   const og = ctx.createLinearGradient(0, cam.horizon, 0, H);
-  og.addColorStop(0, '#2c3560');
-  og.addColorStop(0.4, '#1d2a55');
-  og.addColorStop(1, '#0d1738');
+  og.addColorStop(0, '#35c6d4');
+  og.addColorStop(0.4, '#12aec2');
+  og.addColorStop(1, '#0b8fa8');
   ctx.fillStyle = og;
   ctx.fillRect(0, cam.horizon, W, H - cam.horizon);
   const list = [];
@@ -590,7 +715,8 @@ function drawScene(ctx, s) {
   buildCarrier(s, cam, list);
   buildGates(s, cam, list);
   buildParticles(s, cam, list);
-  buildAircraft(s, cam, list);
+  if (s.phase === 'crash' || (s.outcome && s.outcome.kind === 'crash')) buildDebris(s, cam, list);
+  else buildAircraft(s, cam, list);
   drawPolys(ctx, list);
 }
 
@@ -656,6 +782,19 @@ function drawHUD(ctx, s) {
   ctx.font = '800 18px ' + FONT;
   ctx.fillText((p.vs >= 0 ? '+' : '') + p.vs.toFixed(1), 272, 94);
 
+  if (s.damage && s.damage.length) {
+    ctx.fillStyle = 'rgba(38,8,6,0.82)';
+    ctx.fillRect(18, 116, 330, 52);
+    ctx.strokeStyle = '#ff7a6a';
+    ctx.strokeRect(18, 116, 330, 52);
+    ctx.fillStyle = '#ffb0a4';
+    ctx.font = '800 13px ' + FONT;
+    ctx.fillText('DAMAGE', 32, 136);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 16px ' + FONT;
+    ctx.fillText(s.damage.join(' · '), 32, 158);
+  }
+
   // Top-right score block.
   ctx.fillStyle = 'rgba(8,12,26,0.72)';
   ctx.fillRect(W - 318, 16, 300, 92);
@@ -666,7 +805,7 @@ function drawHUD(ctx, s) {
   ctx.fillText('LEVEL ' + s.level + ' — ' + LEVELS[s.level].name, W - 304, 40);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 22px ' + FONT;
-  ctx.fillText('SCORE ' + (s.score + gateScore(s)), W - 304, 68);
+  ctx.fillText('SCORE ' + (s.screen === 'end' ? s.score : s.score + gateScore(s)), W - 304, 68);
   ctx.fillStyle = '#cfe0ff';
   ctx.font = '600 14px ' + FONT;
   const hits = s.gates.filter((g) => g.state === 'hit').length;
@@ -781,26 +920,28 @@ function drawTitle(ctx, s) {
 
 function drawEnd(ctx, s) {
   const o = s.outcome || { title: 'APPROACH COMPLETE', detail: '', points: 0, gates: 0 };
-  panel(ctx, W / 2 - 320, 140, 640, 320);
+  const crash = o.kind === 'crash';
+  panel(ctx, W / 2 - 320, crash ? 104 : 140, 640, crash ? 286 : 320, crash ? 0.66 : 0.82);
+  const dy = crash ? -36 : 0;
   ctx.textAlign = 'center';
   ctx.fillStyle = o.kind === 'trap' ? '#7dffb0' : '#ffb35a';
   ctx.font = '800 40px ' + FONT;
-  ctx.fillText(o.title, W / 2, 214);
+  ctx.fillText(o.title, W / 2, 214 + dy);
   ctx.fillStyle = '#e8ecf4';
   ctx.font = '500 17px ' + FONT;
-  ctx.fillText(o.detail, W / 2, 252);
+  ctx.fillText(o.detail, W / 2, 252 + dy);
   ctx.fillStyle = '#cfe0ff';
   ctx.font = '600 18px ' + FONT;
-  ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, 296);
-  ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, 326);
+  ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, 296 + dy);
+  ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, 326 + dy);
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 19px ' + FONT;
-  if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, 382);
-  else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, 382);
-  else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, 382);
+  if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, 382 + dy);
+  else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, 382 + dy);
+  else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, 382 + dy);
   ctx.fillStyle = '#9fc4ff';
   ctx.font = '600 14px ' + FONT;
-  ctx.fillText('R — back to Level 1', W / 2, 412);
+  ctx.fillText('R — back to Level 1', W / 2, 412 + dy);
 }
 
 function drawPaused(ctx, s) {
@@ -830,10 +971,10 @@ function stageShot(s, name) {
     s.screen = 'play';
     s.plane.dist = 230;
     s.plane.alt = idealAlt(230) + 2;
-    s.plane.x = -20;
+    s.plane.x = -6;
     s.plane.speed = 123;
     s.plane.throttle = 0.64;
-    s.plane.bank = 0.07;
+    s.plane.bank = 0.12;
     s.plane.heading = 271;
     s.gates[0].state = 'hit';
     s.gates[1].state = 'hit';
@@ -865,18 +1006,24 @@ function stageShot(s, name) {
     return;
   }
   if (name === 'end') {
-    resetApproach(s, 3);
-    s.plane.dist = -30;
+    resetApproach(s, 1);
+    s.plane.dist = 4;
     s.plane.alt = DECK_ALT + 0.4;
-    s.plane.x = 1;
-    s.plane.speed = 0;
+    s.plane.x = 5;
+    s.plane.speed = 118;
     s.plane.throttle = 0;
-    s.fuel = 38;
-    s.traps = 3;
-    s.score = 3650;
-    s.best = 3650;
-    s.gates.forEach((g) => { g.state = 'hit'; });
-    s.outcome = { kind: 'trap', title: 'TRAPPED — WIRE 3', detail: 'The hook caught and the Kestrel stopped on deck.', points: 1450, gates: 3 };
+    s.plane.heading = 270;
+    s.traps = 2;
+    s.score = 2210;
+    s.best = 2210;
+    s.gates[0].state = 'hit';
+    s.gates[1].state = 'hit';
+    s.gates[2].state = 'miss';
+    startCrash(s, false);
+    for (let i = 0; i < 52; i += 1) { updateDebris(s, STEP); updateParticles(s, STEP); }
+    s.phaseT = 1.1;
+    s.messageT = 0;
+    s.outcome = { kind: 'crash', title: 'CRASHED', detail: 'The Kestrel broke apart on deck.', points: 300, gates: 2 };
     s.screen = 'end';
     s.time = 40;
     return;
