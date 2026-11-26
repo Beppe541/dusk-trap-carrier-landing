@@ -6,7 +6,7 @@
 // that sputters and loses thrust, then a battle-damaged aircraft with smoke, holes, sluggish
 // asymmetric controls and a leaking fuel tank. Canvas only, no assets, no network.
 //
-// ?seed=N fixes the scenery. ?shot=start|play|trap|end (with &seed=N) stages that scene,
+// ?seed=N fixes the scenery. ?shot=start|play|engine|trap|end (with &seed=N) stages that scene,
 // paints it twice and sets window.__shotReady for a screenshot.
 
 const W = 1280;
@@ -981,6 +981,28 @@ function stageShot(s, name) {
     s.message = 'FINAL — BALL CENTERED';
     s.messageT = 2;
     s.time = 14;
+    return;
+  }
+  if (name === 'engine') {
+    resetApproach(s, 2);
+    s.screen = 'play';
+    s.sputter = true;
+    s.thrust = 0.38;
+    s.plane.dist = 300;
+    s.plane.alt = idealAlt(300) - 2;
+    s.plane.x = 10;
+    s.plane.speed = 96;
+    s.plane.throttle = 0.92;
+    s.plane.bank = -0.18;
+    s.plane.heading = 269;
+    s.plane.propAngle = 0.7;
+    s.gates[0].state = 'hit';
+    s.message = 'ENGINE ROUGH — MIND YOUR ENERGY';
+    s.messageT = 2;
+    s.time = 22;
+    for (let i = 0; i < 6; i += 1) {
+      s.particles.push({ x: 10 + (s.rng() - 0.5) * 6, alt: s.plane.alt + s.rng() * 2, dist: 306 + i * 7, life: 1.2, size: 1.4 + s.rng() * 1.6, kind: i % 3 === 0 ? 'ember' : 'smoke' });
+    }
     return;
   }
   if (name === 'trap') {
