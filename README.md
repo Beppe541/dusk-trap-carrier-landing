@@ -8,7 +8,7 @@ Coming Home is an original offline browser flight game rendered in software 3D o
 
 ## The story
 
-The sun is going down and the sea is turning dark. You are flying home to the carrier Dawnbreaker, and home is a moving deck lit against the dusk. The first approach is clean: steady hands, a clear sky, one good trap. The second is harder, with the engine coughing and every knot of speed suddenly precious. The third is the one nobody wants: a damaged aircraft, smoke behind you, controls gone heavy, and the deck still waiting. Catch the wire, and you are home.
+After a long and exhausting war, it is finally time to come home. This is the last mission: to claim freedom, and fly toward the family waiting at home. Ahead of you, at dusk, the carrier Dawnbreaker lights her deck against the dark sea — home is a moving deck, and the way back runs through three approaches: a clean one, one with the engine coughing, and one in a damaged aircraft with smoke behind you and the controls gone heavy. Catch the wire, and the war is over. You are home.
 
 Three levels across successful traps:
 

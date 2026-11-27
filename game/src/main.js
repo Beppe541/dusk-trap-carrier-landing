@@ -5,12 +5,12 @@
 // "Dawnbreaker": thread the glowing approach gates, fly the glide slope, and trap an
 // arrestor wire on the pitching deck.
 //
-// The story: the sun is going down and the sea is turning dark. You are flying home
-// to the carrier Dawnbreaker, and home is a moving deck lit against the dusk. The
-// first approach is clean. The second comes with an engine coughing and every knot
-// of speed suddenly precious. The third is the one nobody wants: a damaged aircraft,
-// smoke behind you, controls gone heavy — and the deck still waiting. Catch the
-// wire, and you are home.
+// The story: after a long and exhausting war, it is finally time to come home.
+// This is the last mission: to claim freedom, and fly toward the family waiting
+// at home. Ahead, at dusk, the carrier Dawnbreaker lights her deck against the
+// dark sea — home is a moving deck, and the way back runs through three
+// approaches: clean, engine coughing, then damaged and smoking. Catch the wire,
+// and the war is over. You are home.
 //
 // Feature outline:
 // - Three levels across successful traps. Level 1: a clear approach. Level 2: the
@@ -1172,9 +1172,9 @@ function drawTitle(ctx, s) {
   ctx.fillText('Dusk carrier landing — three ways home', W / 2, 154);
   ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#f0e8d2';
-  ctx.fillText('The sun is going down. Home is a moving deck lit against the dark.', W / 2, 182);
-  ctx.fillText('Fly the A-17 Kestrel home to the Dawnbreaker: a clean approach,', W / 2, 204);
-  ctx.fillText('a coughing engine, then a damaged aircraft. Catch the wire.', W / 2, 226);
+  ctx.fillText('After a long war, it is finally time to come home.', W / 2, 182);
+  ctx.fillText('The last mission: claim freedom, and fly to the family waiting', W / 2, 204);
+  ctx.fillText('at home. Catch the wire on the Dawnbreaker, and you are home.', W / 2, 226);
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
