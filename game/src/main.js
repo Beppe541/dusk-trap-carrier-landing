@@ -859,6 +859,31 @@ function drawScene(ctx, s) {
   drawPolys(ctx, list);
 }
 
+function rrect(ctx, x, y, w, h, r) {
+  const rr = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + rr, y);
+  ctx.lineTo(x + w - rr, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rr);
+  ctx.lineTo(x + w, y + h - rr);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rr, y + h);
+  ctx.lineTo(x + rr, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rr);
+  ctx.lineTo(x, y + rr);
+  ctx.quadraticCurveTo(x, y, x + rr, y);
+  ctx.closePath();
+}
+
+function panelBox(ctx, x, y, w, h, fill, stroke, r = 12) {
+  rrect(ctx, x, y, w, h, r);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+}
+
 function gauge(ctx, x, y, r, label, value, min, max, unit) {
   ctx.fillStyle = 'rgba(10,14,28,0.82)';
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
@@ -884,10 +909,10 @@ function gauge(ctx, x, y, r, label, value, min, max, unit) {
   ctx.fillStyle = '#ffd76a';
   ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '700 10px ' + FONT;
+  ctx.font = '800 11px ' + FONT;
   ctx.textAlign = 'center';
   ctx.fillText(label, x, y + r - 9);
-  ctx.font = '600 9px ' + FONT;
+  ctx.font = '700 10px ' + FONT;
   ctx.fillStyle = '#8fa8d8';
   ctx.fillText(unit, x, y + r + 3);
 }
@@ -895,39 +920,33 @@ function gauge(ctx, x, y, r, label, value, min, max, unit) {
 function drawHUD(ctx, s) {
   const p = s.plane;
   // Top-left flight data — big and lit.
-  ctx.fillStyle = 'rgba(8,12,26,0.72)';
-  ctx.fillRect(18, 16, 330, 92);
-  ctx.strokeStyle = 'rgba(150,185,255,0.4)';
-  ctx.strokeRect(18, 16, 330, 92);
+  panelBox(ctx, 18, 16, 330, 92, 'rgba(8,12,26,0.72)', 'rgba(150,185,255,0.4)', 12);
   ctx.textAlign = 'left';
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 13px ' + FONT;
+  ctx.font = '800 14px ' + FONT;
   ctx.fillText('ALT', 32, 40); ctx.fillText('SPEED', 32, 66); ctx.fillText('HDG', 32, 92);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 24px ' + FONT;
-  ctx.fillText(Math.round(p.alt * 3.281) + ' FT', 96, 42);
-  ctx.fillText(Math.round(p.speed) + ' KT', 96, 68);
-  ctx.fillText(String(Math.round(p.heading)).padStart(3, '0') + '°', 96, 94);
+  ctx.fillText(Math.round(p.alt * 3.281) + ' FT', 98, 42);
+  ctx.fillText(Math.round(p.speed) + ' KT', 98, 68);
+  ctx.fillText(String(Math.round(p.heading)).padStart(3, '0') + '°', 98, 94);
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 13px ' + FONT;
+  ctx.font = '800 14px ' + FONT;
   ctx.fillText('DIST', 232, 40);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 20px ' + FONT;
+  ctx.font = '800 21px ' + FONT;
   ctx.fillText(Math.max(0, Math.round(p.dist)) + ' M', 232, 66);
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 13px ' + FONT;
+  ctx.font = '800 14px ' + FONT;
   ctx.fillText('V/S', 232, 92);
   ctx.fillStyle = p.vs < -6 ? '#ff9a8a' : '#ffffff';
-  ctx.font = '800 18px ' + FONT;
-  ctx.fillText((p.vs >= 0 ? '+' : '') + p.vs.toFixed(1), 272, 94);
+  ctx.font = '800 19px ' + FONT;
+  ctx.fillText((p.vs >= 0 ? '+' : '') + p.vs.toFixed(1), 274, 94);
 
   if (s.damage && s.damage.length) {
-    ctx.fillStyle = 'rgba(38,8,6,0.82)';
-    ctx.fillRect(18, 116, 330, 52);
-    ctx.strokeStyle = '#ff7a6a';
-    ctx.strokeRect(18, 116, 330, 52);
+    panelBox(ctx, 18, 116, 330, 52, 'rgba(38,8,6,0.82)', '#ff7a6a', 12);
     ctx.fillStyle = '#ffb0a4';
-    ctx.font = '800 13px ' + FONT;
+    ctx.font = '800 14px ' + FONT;
     ctx.fillText('DAMAGE', 32, 136);
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 16px ' + FONT;
@@ -935,18 +954,15 @@ function drawHUD(ctx, s) {
   }
 
   // Top-right score block.
-  ctx.fillStyle = 'rgba(8,12,26,0.72)';
-  ctx.fillRect(W - 318, 16, 300, 92);
-  ctx.strokeStyle = 'rgba(150,185,255,0.4)';
-  ctx.strokeRect(W - 318, 16, 300, 92);
+  panelBox(ctx, W - 318, 16, 300, 92, 'rgba(8,12,26,0.72)', 'rgba(150,185,255,0.4)', 12);
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 13px ' + FONT;
+  ctx.font = '800 14px ' + FONT;
   ctx.fillText('LEVEL ' + s.level + ' — ' + LEVELS[s.level].name, W - 304, 40);
   ctx.fillStyle = '#ffffff';
-  ctx.font = '800 22px ' + FONT;
+  ctx.font = '800 23px ' + FONT;
   ctx.fillText('SCORE ' + (s.screen === 'end' ? s.score : s.score + gateScore(s)), W - 304, 68);
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '600 14px ' + FONT;
+  ctx.font = '700 14px ' + FONT;
   const hits = s.gates.filter((g) => g.state === 'hit').length;
   ctx.fillText('BEST ' + s.best + '   GATES ' + hits + '/3   TRAPS ' + s.traps, W - 304, 92);
 
@@ -966,20 +982,16 @@ function drawHUD(ctx, s) {
   ctx.textAlign = 'center';
   warns.forEach(([txt, col], i) => {
     const x = W / 2 + (i - (warns.length - 1) / 2) * 150;
-    ctx.fillStyle = 'rgba(20,10,8,0.78)';
-    ctx.fillRect(x - 66, 118, 132, 30);
-    ctx.strokeStyle = col;
-    ctx.strokeRect(x - 66, 118, 132, 30);
+    panelBox(ctx, x - 66, 118, 132, 30, 'rgba(20,10,8,0.78)', col, 10);
     ctx.fillStyle = col;
     ctx.font = '800 17px ' + FONT;
     ctx.fillText(txt, x, 139);
   });
 
   if (s.messageT > 0 && s.message) {
-    ctx.fillStyle = 'rgba(8,12,26,0.7)';
-    ctx.fillRect(W / 2 - 240, 156, 480, 34);
+    panelBox(ctx, W / 2 - 240, 156, 480, 34, 'rgba(8,12,26,0.7)', 'rgba(150,185,255,0.35)', 12);
     ctx.fillStyle = '#ffe9b0';
-    ctx.font = '700 18px ' + FONT;
+    ctx.font = '800 18px ' + FONT;
     ctx.fillText(s.message, W / 2, 179);
   }
 
@@ -994,49 +1006,42 @@ function drawHUD(ctx, s) {
   gauge(ctx, 510, H - 54, 42, 'V/S', p.vs, -12, 12, 'M/S');
   // Throttle bar.
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 12px ' + FONT;
+  ctx.font = '800 13px ' + FONT;
   ctx.textAlign = 'left';
   ctx.fillText('THROTTLE', 600, H - 84);
-  ctx.fillStyle = 'rgba(40,52,84,0.9)';
-  ctx.fillRect(600, H - 76, 220, 16);
-  ctx.fillStyle = s.sputter ? '#ff7a6a' : '#ffd76a';
-  ctx.fillRect(600, H - 76, 220 * p.throttle * (s.level === 2 ? s.thrust : 1), 16);
+  panelBox(ctx, 600, H - 76, 220, 16, 'rgba(40,52,84,0.9)', null, 6);
+  const throttleW = 220 * p.throttle * (s.level === 2 ? s.thrust : 1);
+  if (throttleW > 0) panelBox(ctx, 600, H - 76, throttleW, 16, s.sputter ? '#ff7a6a' : '#ffd76a', null, 6);
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '600 12px ' + FONT;
+  ctx.font = '700 12px ' + FONT;
   ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
   ctx.fillText('Arrows / WASD / mouse steer · P pause · R restart', 600, H - 24);
   // Meatball instrument: compact glide-slope track anchored in the strip.
   const mx = 884;
   const my = H - 54;
-  ctx.fillStyle = 'rgba(16,24,48,0.9)';
-  ctx.fillRect(mx - 9, my - 32, 18, 64);
-  ctx.strokeStyle = 'rgba(150,185,255,0.45)';
-  ctx.strokeRect(mx - 9, my - 32, 18, 64);
+  panelBox(ctx, mx - 9, my - 32, 18, 64, 'rgba(16,24,48,0.9)', 'rgba(150,185,255,0.45)', 7);
   ctx.fillStyle = '#7dffb0';
   ctx.fillRect(mx - 9, my - 2, 18, 4);
   const ballY = my + clamp(-err * 1.15, -25, 25);
   ctx.fillStyle = Math.abs(err) <= 5 ? '#ffd76a' : '#ff9a5a';
   ctx.beginPath(); ctx.arc(mx, ballY, 5.5, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '700 10px ' + FONT;
+  ctx.font = '800 11px ' + FONT;
   ctx.textAlign = 'center';
   ctx.fillText('BALL', mx, my - 38);
   // Approach cue text.
   ctx.textAlign = 'right';
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '700 14px ' + FONT;
+  ctx.font = '800 14px ' + FONT;
   const cue = s.phase === 'trap' ? 'WIRE CAUGHT — STOPPING' : p.dist > 1200 ? 'FLY THE GATES' : p.dist > 500 ? 'FINAL — BALL CENTERED' : 'IN CLOSE — TRAP THE WIRE';
   ctx.fillText(cue, W - 24, H - 44);
-  ctx.font = '600 12px ' + FONT;
+  ctx.font = '700 12px ' + FONT;
   ctx.fillStyle = '#8fa8d8';
   ctx.fillText('A-17 KESTREL · VF-9 · CVL DAWNBREAKER', W - 24, H - 24);
 }
 
 function panel(ctx, x, y, w, h, alpha = 0.82) {
-  ctx.fillStyle = 'rgba(7,10,22,' + alpha + ')';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(150,185,255,0.45)';
-  ctx.strokeRect(x, y, w, h);
+  panelBox(ctx, x, y, w, h, 'rgba(7,10,22,' + alpha + ')', 'rgba(150,185,255,0.45)', 14);
 }
 
 function drawTitle(ctx, s) {
@@ -1046,15 +1051,15 @@ function drawTitle(ctx, s) {
   ctx.font = '800 44px ' + FONT;
   ctx.fillText('DUSK TRAP', W / 2, 134);
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '600 17px ' + FONT;
+  ctx.font = '700 17px ' + FONT;
   ctx.fillText('Carrier landing at last light', W / 2, 164);
-  ctx.font = '500 15px ' + FONT;
+  ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#e8ecf4';
   ctx.fillText('Fly the A-17 Kestrel through the approach gates and trap a wire', W / 2, 194);
   ctx.fillText('on the Dawnbreaker. Three levels: clear dusk, a sputtering engine,', W / 2, 216);
   ctx.fillText('then a battle-damaged aircraft with a leaking tank.', W / 2, 238);
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '600 14px ' + FONT;
+  ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 264);
   ctx.fillText('P — pause · R — restart', W / 2, 284);
   ctx.fillStyle = '#ffd76a';
@@ -1072,10 +1077,10 @@ function drawEnd(ctx, s) {
   ctx.font = '800 40px ' + FONT;
   ctx.fillText(o.title, W / 2, 214 + dy);
   ctx.fillStyle = '#e8ecf4';
-  ctx.font = '500 17px ' + FONT;
+  ctx.font = '600 17px ' + FONT;
   ctx.fillText(o.detail, W / 2, 252 + dy);
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '600 18px ' + FONT;
+  ctx.font = '700 18px ' + FONT;
   ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, 296 + dy);
   ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, 326 + dy);
   ctx.fillStyle = '#ffd76a';
@@ -1084,7 +1089,7 @@ function drawEnd(ctx, s) {
   else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, 382 + dy);
   else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, 382 + dy);
   ctx.fillStyle = '#9fc4ff';
-  ctx.font = '600 14px ' + FONT;
+  ctx.font = '700 14px ' + FONT;
   ctx.fillText('R — back to Level 1', W / 2, 412 + dy);
 }
 
@@ -1095,7 +1100,7 @@ function drawPaused(ctx, s) {
   ctx.font = '800 34px ' + FONT;
   ctx.fillText('PAUSED', W / 2, 306);
   ctx.fillStyle = '#cfe0ff';
-  ctx.font = '600 16px ' + FONT;
+  ctx.font = '700 16px ' + FONT;
   ctx.fillText('P or Space to resume', W / 2, 344);
 }
 
