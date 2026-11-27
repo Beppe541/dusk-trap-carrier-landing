@@ -42,7 +42,7 @@ const GLIDE = 0.061; // ~3.5 degree glide slope
 const START_DIST = 2400;
 const STEP = 1 / 60;
 const BEST_KEY = 'dusk-trap.best';
-const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = '"Segoe UI", Arial, sans-serif';
 const FONT_H = '"Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif'; // condensed stencil-style headings
 
 const GATES = [
@@ -1021,10 +1021,10 @@ function gauge(ctx, x, y, r, label, value, min, max, unit, arcs = []) {
   ctx.fillStyle = '#3a3428';
   ctx.font = '800 11px ' + FONT_H;
   ctx.textAlign = 'center';
-  ctx.fillText(label, x, y + r - 9);
-  ctx.font = '700 10px ' + FONT_H;
+  ctx.fillText(label, x, y + r - 24);
+  ctx.font = '700 9px ' + FONT_H;
   ctx.fillStyle = '#6b5f45';
-  ctx.fillText(unit, x, y + r + 3);
+  ctx.fillText(unit, x, y + r - 11);
 }
 
 function drawHUD(ctx, s) {
@@ -1123,9 +1123,9 @@ function drawHUD(ctx, s) {
   const throttleW = 220 * p.throttle * (s.level === 2 ? s.thrust : 1);
   if (throttleW > 0) panelBox(ctx, 600, H - 76, throttleW, 16, s.sputter ? '#ff7a6a' : '#ffd76a', null, 6);
   ctx.fillStyle = '#e6dcc0';
-  ctx.font = '700 12px ' + FONT;
+  ctx.font = '700 11px ' + FONT;
   ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
-  ctx.fillText('Arrows / WASD / mouse steer · P pause · R restart', 600, H - 24);
+  ctx.fillText('Arrows / WASD / mouse · P pause · R restart', 600, H - 24);
   // Meatball instrument: compact glide-slope track anchored in the strip.
   const mx = 884;
   const my = H - 54;
@@ -1155,59 +1155,80 @@ function panel(ctx, x, y, w, h, alpha = 0.82) {
 }
 
 function drawTitle(ctx, s) {
-  panel(ctx, W / 2 - 290, 78, 580, 232, 0.55);
+  panel(ctx, W / 2 - 290, 70, 580, 252, 0.55);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 48px ' + FONT_H;
-  ctx.fillText('DUSK TRAP', W / 2, 134);
+  ctx.fillText('DUSK TRAP', W / 2, 126);
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 17px ' + FONT;
-  ctx.fillText('Carrier landing at last light', W / 2, 164);
+  ctx.fillText('Carrier landing at last light', W / 2, 154);
   ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#f0e8d2';
-  ctx.fillText('Fly the A-17 Kestrel through the approach gates and trap a wire', W / 2, 194);
-  ctx.fillText('on the Dawnbreaker. Three levels: clear dusk, a sputtering engine,', W / 2, 216);
-  ctx.fillText('then a battle-damaged aircraft with a leaking tank.', W / 2, 238);
+  ctx.fillText('Fly the A-17 Kestrel through the approach gates and trap a wire', W / 2, 182);
+  ctx.fillText('on the Dawnbreaker. Three levels: clear dusk, a sputtering engine,', W / 2, 204);
+  ctx.fillText('then a battle-damaged aircraft with a leaking tank.', W / 2, 226);
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
-  ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 264);
-  ctx.fillText('P — pause · R — restart', W / 2, 284);
+  ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
+  ctx.fillText('P — pause · R — restart', W / 2, 270);
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 18px ' + FONT;
-  ctx.fillText('PRESS SPACE OR CLICK TO FLY', W / 2, 304);
+  ctx.fillText('PRESS SPACE OR CLICK TO FLY', W / 2, 298);
 }
 
 function drawEnd(ctx, s) {
   const o = s.outcome || { title: 'APPROACH COMPLETE', detail: '', points: 0, gates: 0 };
   const crash = o.kind === 'crash';
-  panel(ctx, W / 2 - 280, crash ? 72 : 140, 560, crash ? 236 : 320, crash ? 0.5 : 0.82);
-  const dy = crash ? -62 : 0;
+  const pw = 600;
+  const ph = 312;
+  const px = W / 2 - pw / 2;
+  const py = crash ? 60 : 118;
+  panel(ctx, px, py, pw, ph, crash ? 0.62 : 0.84);
   ctx.textAlign = 'center';
+  let y = py + 58;
   ctx.fillStyle = o.kind === 'trap' ? '#b5d99a' : '#ffb35a';
-  ctx.font = '800 42px ' + FONT_H;
-  ctx.fillText(o.title, W / 2, 214 + dy);
+  ctx.font = '800 40px ' + FONT_H;
+  ctx.fillText(o.title, W / 2, y);
+  y += 36;
+  // Detail wraps inside the panel so long lines never cross the border.
   ctx.fillStyle = '#f0e8d2';
-  ctx.font = '600 17px ' + FONT;
-  ctx.fillText(o.detail, W / 2, 252 + dy);
+  ctx.font = '600 16px ' + FONT;
+  const words = String(o.detail || '').split(' ');
+  let line = '';
+  for (const word of words) {
+    const trial = line ? line + ' ' + word : word;
+    if (ctx.measureText(trial).width > pw - 64 && line) {
+      ctx.fillText(line, W / 2, y);
+      y += 22;
+      line = word;
+    } else line = trial;
+  }
+  if (line) { ctx.fillText(line, W / 2, y); y += 22; }
+  y += 12;
   ctx.fillStyle = '#e6dcc0';
-  ctx.font = '700 18px ' + FONT;
-  ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, 296 + dy);
+  ctx.font = '700 17px ' + FONT;
+  ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, y);
+  y += 30;
   if (o.kind === 'trap' && o.grade) {
     ctx.fillStyle = '#ffd76a';
-    ctx.font = '800 20px ' + FONT;
-    ctx.fillText('LSO GRADE — ' + o.grade, W / 2, 314 + dy);
+    ctx.font = '800 19px ' + FONT;
+    ctx.fillText('LSO GRADE — ' + o.grade, W / 2, y);
+    y += 30;
     ctx.fillStyle = '#e6dcc0';
-    ctx.font = '700 18px ' + FONT;
+    ctx.font = '700 17px ' + FONT;
   }
-  ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, 326 + dy);
+  ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, y);
+  y += 44;
   ctx.fillStyle = '#ffd76a';
-  ctx.font = '800 19px ' + FONT;
-  if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, 382 + dy);
-  else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, 382 + dy);
-  else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, 382 + dy);
+  ctx.font = '800 18px ' + FONT;
+  if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, y);
+  else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, y);
+  else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, y);
+  y += 28;
   ctx.fillStyle = '#d8c690';
-  ctx.font = '700 14px ' + FONT;
-  ctx.fillText('R — back to Level 1', W / 2, 412 + dy);
+  ctx.font = '700 13px ' + FONT;
+  ctx.fillText('R — back to Level 1', W / 2, y);
 }
 
 function drawPaused(ctx, s) {
