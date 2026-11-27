@@ -4,7 +4,7 @@
 [![rank](https://make.fun/badge/best-flight-game-20261126-0057/Beppe541/dusk-trap-carrier-landing/rank.svg)](https://make.fun/bounty/best-flight-game-20261126-0057/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
 [![reward](https://make.fun/badge/best-flight-game-20261126-0057/Beppe541/dusk-trap-carrier-landing/reward.svg)](https://make.fun/bounty/best-flight-game-20261126-0057?utm_source=github&utm_medium=readme&utm_campaign=best-flight-game-20261126-0057)
 
-Dusk Trap is an original offline browser flight game rendered in software 3D on Canvas2D. You fly the A-17 "Kestrel", a fictional WWII-era naval propeller fighter, on final approach to the fictional carrier "Dawnbreaker": thread the glowing approach gates, fly the glide slope past the meatball indicator, and trap an arrestor wire on the lit flight deck.
+Dusk Trap is an original offline browser flight game rendered in software 3D on Canvas2D. You fly the A-17 "Kestrel", a fictional WWII-era naval propeller fighter, on final approach to the fictional carrier "Dawnbreaker" at last light: fly the glide slope past the meatball indicator, and trap an arrestor wire on the lit flight deck — the caught wire bends around your tailhook in a burst of tire smoke, and the LSO grades every trap OK, FAIR, or NO GRADE from the wire caught, centreline error, speed, and sink rate. The deck is worked by crew in coloured jerseys with parked aircraft on the bow, under an indigo-to-amber dusk sky with the sun's reflection shimmering on the sea. The vintage WWII HUD shows altitude, speed, heading, cream-dial gauges with operating arcs, throttle, and warnings throughout.
 
 Three levels across successful traps:
 
@@ -12,7 +12,7 @@ Three levels across successful traps:
 - **Level 2 — Engine Trouble:** the engine sputters and loses thrust, turning every approach into energy management.
 - **Level 3 — Battle Damage:** wing holes, a smoke trail, sluggish asymmetric controls, and a leaking fuel tank.
 
-Five outcomes: trap, bolter, wave-off, ditch, and crash — the last two break the aircraft apart with flying debris, sparks, sea spray, and a damage readout. The HUD shows altitude, speed, heading, gauges, throttle, and warnings throughout.
+Five outcomes: trap, bolter, wave-off, ditch, and crash — the last two break the aircraft apart with flying debris, sparks, sea spray, and a damage readout.
 
 ## Run it
 

@@ -14,10 +14,17 @@
 // - Five outcomes: trap (catch a wire), bolter (touch down, miss the wires, fly off),
 //   wave-off (abort the approach), ditch (break up in the sea spray), and crash
 //   (break apart on deck with flying debris, sparks, and a damage readout).
-// - Software-rendered 3D on Canvas2D: chase camera, low-poly carrier with a lit
-//   flight deck, island superstructure, wake, approach gates as glowing rings,
-//   teal sea with a sun-glitter path, and a full HUD (ALT / SPEED / HDG, gauges,
-//   throttle, meatball glide-slope indicator, warnings).
+// - LSO landing grades: every trap is graded OK / FAIR / NO GRADE from the wire
+//   caught, centreline error, speed, and sink rate, shown on the trap banner
+//   and the end panel.
+// - Software-rendered 3D on Canvas2D at dusk: chase camera, indigo-to-amber
+//   sky with a low sun and its reflection path on the sea, a low-poly carrier
+//   with a lit flight deck, deck crew in coloured jerseys, parked aircraft,
+//   tire-skid streaks, island superstructure, a foam wake, subtle glide-path
+//   gate markers, and a vintage WWII HUD (ALT / SPEED / HDG, cream-dial
+//   gauges with operating arcs, throttle, meatball glide-slope indicator,
+//   warnings). Traps bend the caught wire around the tailhook in a burst of
+//   tire smoke, with the aircraft's shadow cast on the deck.
 // - Controls: Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle,
 //   P pause, R restart, Space/click to confirm.
 // - Deterministic scenes for screenshots: ?shot=start|play|engine|trap|end with
@@ -36,6 +43,7 @@ const START_DIST = 2400;
 const STEP = 1 / 60;
 const BEST_KEY = 'dusk-trap.best';
 const FONT = 'system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT_H = '"Arial Narrow", "Liberation Sans Narrow", system-ui, sans-serif'; // condensed stencil-style headings
 
 const GATES = [
   { dist: 1700, x: -14, altOff: 6, r: 42 },
@@ -122,12 +130,20 @@ function gateScore(s) {
   return s.gates.filter((g) => g.state === 'hit').length * 150;
 }
 
+function landingGrade(wire, x, speed, vs) {
+  const ax = Math.abs(x);
+  if (wire === 3 && ax <= 5 && speed >= 108 && speed <= 138 && vs >= -5.5) return 'OK 3-WIRE';
+  if ((wire === 2 || wire === 3) && ax <= 10 && vs >= -7) return 'FAIR ' + wire + '-WIRE';
+  return 'NO GRADE ' + wire + '-WIRE';
+}
+
 function finish(s, kind, title, detail, base) {
   const mult = LEVELS[s.level].mult;
   const points = Math.round((gateScore(s) + base) * mult);
   s.score += points;
   if (kind === 'trap') s.traps += 1;
-  s.outcome = { kind, title, detail, points, gates: s.gates.filter((g) => g.state === 'hit').length };
+  const grade = kind === 'trap' && s.outcome ? s.outcome.grade : null;
+  s.outcome = { kind, title, detail, points, grade, gates: s.gates.filter((g) => g.state === 'hit').length };
   s.screen = 'end';
   if (s.score > s.best) {
     s.best = s.score;
@@ -161,7 +177,8 @@ function step(s, input, dt) {
     p.alt = DECK_ALT + 0.4;
     if (s.phaseT > 1.5) {
       const wire = s.outcome ? s.outcome.wire : 3;
-      finish(s, 'trap', 'TRAPPED — WIRE ' + wire, 'The hook caught and the Kestrel stopped on deck.', 500 + (s.outcome ? s.outcome.bonus : 0));
+      const grade = s.outcome && s.outcome.grade ? s.outcome.grade : 'OK ' + wire + '-WIRE';
+      finish(s, 'trap', 'TRAPPED — WIRE ' + wire, 'LSO grade: ' + grade + '. The hook caught and the Kestrel stopped on deck.', 500 + (s.outcome ? s.outcome.bonus : 0));
     }
     updateParticles(s, dt);
     return;
@@ -243,7 +260,9 @@ function step(s, input, dt) {
       const speedBonus = Math.round((1 - Math.abs(p.speed - 122) / 30) * 120);
       const wire = clamp(4 - Math.floor(Math.abs(p.x) / 5), 1, 4);
       s.phase = 'trap'; s.phaseT = 0;
-      s.outcome = { wire, bonus: centreBonus + speedBonus };
+      s.outcome = { wire, bonus: centreBonus + speedBonus, grade: landingGrade(wire, p.x, p.speed, p.vs) };
+      s.message = s.outcome.grade + ' — TRAPPED';
+      s.messageT = 2.2;
       touchdownSmoke(s);
     } else if (relAlt <= 1.2 && p.vs < -7) {
       startCrash(s, false);
@@ -348,7 +367,7 @@ function deckImpact(s) {
 
 function touchdownSmoke(s) {
   for (let i = 0; i < 10; i += 1) {
-    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 10, alt: DECK_ALT + 1 + s.rng() * 2, dist: s.plane.dist - 10 - s.rng() * 8, life: 0.9, size: 1.1 + s.rng() * 1.5, kind: 'smoke' });
+    s.particles.push({ x: s.plane.x + (s.rng() - 0.5) * 10, alt: DECK_ALT + 1 + s.rng() * 2, dist: s.plane.dist - 10 - s.rng() * 8, life: 0.9, size: 0.4 + s.rng() * 0.5, kind: 'spray' });
   }
 }
 
@@ -421,21 +440,21 @@ function drawPolys(ctx, list) {
 function drawSky(ctx, s, cam) {
   const hz = cam.horizon;
   const g = ctx.createLinearGradient(0, 0, 0, hz + 70);
-  g.addColorStop(0, '#5db9ee');
-  g.addColorStop(0.38, '#a5e3ff');
-  g.addColorStop(0.66, '#dff6ff');
-  g.addColorStop(0.84, '#ffe3ae');
-  g.addColorStop(0.95, '#ffb877');
-  g.addColorStop(1, '#ffd9a0');
+  g.addColorStop(0, '#232c5e');
+  g.addColorStop(0.34, '#3d4479');
+  g.addColorStop(0.58, '#7a5a8c');
+  g.addColorStop(0.78, '#c96f5e');
+  g.addColorStop(0.92, '#ff9a4e');
+  g.addColorStop(1, '#ffc06a');
   ctx.fillStyle = g;
   ctx.fillRect(0, 0, W, hz + 70);
   for (const st of s.stars) {
-    ctx.globalAlpha = st.a * 0.08 * clamp(1 - st.y / 220, 0, 1);
+    ctx.globalAlpha = st.a * 0.5 * clamp(1 - st.y / 220, 0, 1);
     ctx.fillStyle = '#ffffff';
     ctx.beginPath(); ctx.arc(st.x, st.y, st.r, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
-  const sun = proj(cam, 4000, -420, 26);
+  const sun = proj(cam, 4000, -420, 13);
   const glow = ctx.createRadialGradient(sun.x, sun.y, 4, sun.x, sun.y, 280);
   glow.addColorStop(0, 'rgba(255,244,190,0.95)');
   glow.addColorStop(0.18, 'rgba(255,226,150,0.45)');
@@ -448,13 +467,13 @@ function drawSky(ctx, s, cam) {
     const drift = ((s.time * (2 + c.layer * 5)) % (W + 400));
     const x = ((c.x + drift) % (W + 400)) - 200;
     ctx.globalAlpha = Math.min(0.72, c.a + 0.28);
-    ctx.fillStyle = c.layer > 0.55 ? '#ffffff' : '#eaf7ff';
+    ctx.fillStyle = c.layer > 0.55 ? '#f7e8d8' : '#d9c8e8';
     ctx.beginPath();
     ctx.ellipse(x, c.y, c.w / 2, 10 + c.layer * 12, 0, 0, Math.PI * 2);
     ctx.ellipse(x + c.w * 0.22, c.y + 7, c.w / 3, 8 + c.layer * 9, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = c.a * 0.35;
-    ctx.fillStyle = '#ffd9a8';
+    ctx.fillStyle = '#ff9a5a';
     ctx.beginPath(); ctx.ellipse(x, c.y + 9 + c.layer * 8, c.w / 2.2, 3.5, 0, 0, Math.PI * 2); ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -467,7 +486,7 @@ function buildOcean(s, cam, list) {
     const z0 = bands[i];
     const z1 = bands[i + 1];
     const half = z1 * 1.35 + 60;
-    const shade = i % 2 === 0 ? '#16b8c7' : '#0fa8bd';
+    const shade = i % 2 === 0 ? '#1a6a86' : '#145a76';
     addPoly(list, cam, [[z0, -half, 0], [z0, half, 0], [z1, half, 0], [z1, -half, 0]], shade);
     // Wave glints: short lighter quads scattered deterministically per band.
     for (let k = 0; k < 4; k += 1) {
@@ -478,7 +497,14 @@ function buildOcean(s, cam, list) {
     }
   }
   // Sun glitter path on the water: a bright lane plus sparkle flecks along it.
-  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,246,190,0.30)');
+  addPoly(list, cam, [[20, -120, 0.2], [20, -40, 0.2], [2600, -260, 0.2], [2600, -560, 0.2]], 'rgba(255,190,110,0.34)');
+  // Jittered specular strips so the sun path shimmers instead of reading flat.
+  for (let k = 0; k < 30; k += 1) {
+    const gz = 30 + k * 82;
+    const cx = -80 - gz * 0.13 + ((k * 53) % 70) - 35;
+    const gw = 16 + (k % 6) * 9;
+    addPoly(list, cam, [[gz, cx - gw, 0.26], [gz, cx + gw, 0.26], [gz + 4 + (k % 3), cx + gw * 0.65, 0.26], [gz + 4 + (k % 3), cx - gw * 0.65, 0.26]], 'rgba(255,214,140,' + (0.32 + (k % 4) * 0.09).toFixed(2) + ')');
+  }
   addPoly(list, cam, [[20, -95, 0.22], [20, -62, 0.22], [2600, -340, 0.22], [2600, -470, 0.22]], 'rgba(255,252,220,0.30)');
   for (let k = 0; k < 26; k += 1) {
     const gz = 40 + k * 95;
@@ -490,15 +516,15 @@ function buildOcean(s, cam, list) {
   // V-shaped side wakes and churn streaks so the ship reads as moving.
   const stern = p.dist;
   const wakeEnd = stern - 420;
-  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.35, 0.25], [wakeEnd, -DECK_W * 1.35, 0.25]], 'rgba(255,255,255,0.42)');
-  addPoly(list, cam, [[stern, -3, 0.3], [stern, 3, 0.3], [wakeEnd, 7, 0.3], [wakeEnd, -7, 0.3]], 'rgba(255,255,255,0.5)');
+  addPoly(list, cam, [[stern, -DECK_W * 0.42, 0.25], [stern, DECK_W * 0.42, 0.25], [wakeEnd, DECK_W * 1.35, 0.25], [wakeEnd, -DECK_W * 1.35, 0.25]], 'rgba(255,250,240,0.58)');
+  addPoly(list, cam, [[stern, -3, 0.3], [stern, 3, 0.3], [wakeEnd, 7, 0.3], [wakeEnd, -7, 0.3]], 'rgba(255,252,245,0.66)');
   for (const side of [-1, 1]) {
-    addPoly(list, cam, [[stern - 6, side * DECK_W * 0.40, 0.28], [stern - 6, side * DECK_W * 0.46, 0.28], [wakeEnd + 60, side * DECK_W * 1.30, 0.28], [wakeEnd + 60, side * DECK_W * 1.18, 0.28]], 'rgba(255,255,255,0.55)');
+    addPoly(list, cam, [[stern - 6, side * DECK_W * 0.40, 0.28], [stern - 6, side * DECK_W * 0.46, 0.28], [wakeEnd + 60, side * DECK_W * 1.30, 0.28], [wakeEnd + 60, side * DECK_W * 1.18, 0.28]], 'rgba(255,252,245,0.72)');
   }
   for (let k = 0; k < 7; k += 1) {
     const wz = stern - 30 - k * 52;
     const ww = DECK_W * (0.45 + k * 0.11);
-    addPoly(list, cam, [[wz, -ww, 0.27], [wz, ww, 0.27], [wz - 7, ww * 0.94, 0.27], [wz - 7, -ww * 0.94, 0.27]], 'rgba(255,255,255,0.30)');
+    addPoly(list, cam, [[wz, -ww, 0.27], [wz, ww, 0.27], [wz - 7, ww * 0.94, 0.27], [wz - 7, -ww * 0.94, 0.27]], 'rgba(255,250,240,0.42)');
   }
 }
 
@@ -507,12 +533,12 @@ function buildIslands(s, cam, list) {
   const ridge = [[-720, 0], [-560, 70], [-430, 44], [-330, 96], [-240, 58], [-170, 22], [-120, 0]];
   const pts = ridge.map(([x, alt]) => [2100 - Math.abs(x) * 0.35, x, alt]);
   pts.push([1900, -120, 0], [1900, -720, 0]);
-  addPoly(list, cam, pts, '#4fae62', { stroke: 'rgba(255,255,255,0.35)', lw: 1.2 });
+  addPoly(list, cam, pts, '#2f6b52', { stroke: 'rgba(255,255,255,0.35)', lw: 1.2 });
   const pts2 = ridge.map(([x, alt]) => [2150 - Math.abs(x) * 0.35, x + 26, alt * 0.72]);
   pts2.push([1950, -90, 0], [1950, -690, 0]);
-  addPoly(list, cam, pts2, '#6fc276');
+  addPoly(list, cam, pts2, '#3d7d5f');
   const islet = [[2400, 300, 0], [2350, 420, 26], [2300, 560, 12], [2280, 700, 0], [2450, 700, 0], [2480, 300, 0]];
-  addPoly(list, cam, islet, '#58b96d', { stroke: 'rgba(255,255,255,0.3)', lw: 1.2 });
+  addPoly(list, cam, islet, '#356f57', { stroke: 'rgba(255,255,255,0.3)', lw: 1.2 });
   addPoly(list, cam, [[2380, 330, 1], [2330, 440, 1], [2305, 540, 1], [2320, 640, 1], [2420, 640, 1], [2440, 330, 1]], 'rgba(242,214,140,0.85)');
   // Lighthouse blink on the headland.
   if ((s.time % 2.4) < 0.35) {
@@ -572,11 +598,48 @@ function buildCarrier(s, cam, list) {
   for (const side of [-1, 1]) {
     addPoly(list, cam, [[stern + 20, side * 5.4 - 0.5, DECK_ALT + 0.08], [stern + 20, side * 5.4 + 0.5, DECK_ALT + 0.08], [stern + 92, side * 5.4 + 0.5, DECK_ALT + 0.08], [stern + 92, side * 5.4 - 0.5, DECK_ALT + 0.08]], 'rgba(255,248,220,0.85)', { depthBias: db });
   }
-  // Arrestor wires across the landing strip only, slightly raised so they
-  // read at distance.
+  // Tire-skid streaks in the touchdown zone, darkening with use.
+  for (const [lat, len, off] of [[-2.6, 46, 0], [2.4, 38, 6], [-0.6, 30, 14], [4.4, 24, 22], [-4.6, 20, 30]]) {
+    addPoly(list, cam, [[stern + 24 + off, lat - 0.55, DECK_ALT + 0.07], [stern + 24 + off, lat + 0.55, DECK_ALT + 0.07], [stern + 24 + off + len, lat + 0.55, DECK_ALT + 0.07], [stern + 24 + off + len, lat - 0.55, DECK_ALT + 0.07]], 'rgba(18,22,32,0.34)', { depthBias: db - 5 });
+  }
+  // Arrestor wires across the landing strip only. In the trap phase the
+  // caught wire bends into a V around the tailhook, dragged forward.
+  const caughtWire = s.phase === 'trap' && s.outcome ? s.outcome.wire : 0;
   for (let i = 0; i < 4; i += 1) {
     const d0 = stern + 28 + i * 12;
-    addPoly(list, cam, [[d0, -13, DECK_ALT + 0.09], [d0, 13, DECK_ALT + 0.09], [d0 + 1.0, 13, DECK_ALT + 0.09], [d0 + 1.0, -13, DECK_ALT + 0.09]], 'rgba(12,16,28,0.95)', { depthBias: db - 20 });
+    if (i + 1 === caughtWire) {
+      const apex = [stern + 44, p.x, DECK_ALT + 0.22];
+      addPoly(list, cam, [[d0, -13, DECK_ALT + 0.09], apex, [apex[0] + 0.9, apex[1], DECK_ALT + 0.22], [d0 + 0.9, -13, DECK_ALT + 0.09]], 'rgba(12,16,28,0.97)', { depthBias: db - 20 });
+      addPoly(list, cam, [apex, [d0, 13, DECK_ALT + 0.09], [d0 + 0.9, 13, DECK_ALT + 0.09], [apex[0] + 0.9, apex[1], DECK_ALT + 0.22]], 'rgba(12,16,28,0.97)', { depthBias: db - 20 });
+    } else {
+      addPoly(list, cam, [[d0, -13, DECK_ALT + 0.09], [d0, 13, DECK_ALT + 0.09], [d0 + 1.0, 13, DECK_ALT + 0.09], [d0 + 1.0, -13, DECK_ALT + 0.09]], 'rgba(12,16,28,0.95)', { depthBias: db - 20 });
+    }
+  }
+  // Aircraft shadow cast on the deck while over it: a soft dark silhouette
+  // that grows and sharpens as the plane descends to the wires.
+  if (p.dist < 170 && p.alt > DECK_ALT - 1) {
+    const hgt = clamp(p.alt - DECK_ALT, 0, 40);
+    const sc = 1 + hgt * 0.05;
+    const shA = clamp(0.42 - hgt * 0.008, 0.12, 0.42);
+    const cx = p.x + 2.5 + hgt * 0.12;
+    const cz = Math.max(stern + 6, p.dist + 2);
+    const sh = [];
+    for (let i = 0; i < 10; i += 1) {
+      const a = (i / 10) * Math.PI * 2;
+      sh.push([cz + Math.sin(a) * 6.5 * sc, cx + Math.cos(a) * 7.5 * sc, DECK_ALT + 0.12]);
+    }
+    addPoly(list, cam, sh, 'rgba(10,14,24,' + shA.toFixed(2) + ')', { depthBias: db - 8 });
+  }
+  // Deck crew in coloured jerseys near the island and landing-area edges:
+  // tiny standing figures so the deck reads worked, not empty.
+  const crew = [
+    [stern + 66, -18.5, '#e8c33a'], [stern + 88, 18.2, '#3fae5a'], [stern + 112, -19.2, '#e8e4da'],
+    [stern + 132, 18.8, '#c8433a'], [stern + 48, 19.4, '#e8c33a'], [stern + 158, -18.8, '#3fae5a'],
+  ];
+  for (const [cz, cx, jersey] of crew) {
+    addPoly(list, cam, [[cz, cx - 0.34, DECK_ALT + 0.1], [cz, cx + 0.34, DECK_ALT + 0.1], [cz, cx + 0.3, DECK_ALT + 1.55], [cz, cx - 0.3, DECK_ALT + 1.55]], jersey, { depthBias: db - 6 });
+    const head = proj(cam, cz, cx, DECK_ALT + 1.85);
+    if (head.z >= 3) ctxGlow(list, head, '#e8c9a0', Math.max(0.9, head.f * 0.22));
   }
   // Island superstructure (starboard, near the bow): a small box plus mast.
   const iz = bow - 54;
@@ -584,7 +647,7 @@ function buildCarrier(s, cam, list) {
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix - 3.4, DECK_ALT + 17]], '#7d8b9b');
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17]], '#93a3b5');
   addPoly(list, cam, [[iz - 9, ix + 3.4, DECK_ALT], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT]], '#667789');
-  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#a7b6c7');
+  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#c2a284');
   // Bridge window band wrapping the island front and inboard face.
   addPoly(list, cam, [[iz - 9.1, ix - 3.4, DECK_ALT + 12.6], [iz - 9.1, ix + 3.4, DECK_ALT + 12.6], [iz - 9.1, ix + 3.4, DECK_ALT + 15.2], [iz - 9.1, ix - 3.4, DECK_ALT + 15.2]], '#22304a');
   addPoly(list, cam, [[iz - 9, ix - 3.5, DECK_ALT + 12.6], [iz + 9, ix - 3.5, DECK_ALT + 12.6], [iz + 9, ix - 3.5, DECK_ALT + 15.2], [iz - 9, ix - 3.5, DECK_ALT + 15.2]], '#2b3d5c');
@@ -663,8 +726,10 @@ function buildCapAircraft(s, cam, list) {
     // Tangent heading for a counter-clockwise orbit.
     drawFighter(a0, x0, alt0, -Math.sin(ang), Math.cos(ang) * 0.82, 1.35);
   }
-  // Parked aircraft on the starboard bow deck, clear of the landing strip.
+  // Parked aircraft row on the starboard bow deck, clear of the landing strip.
+  drawFighter(stern + 150, DECK_W / 2 - 7.5, DECK_ALT + 1.1, 1, 0.12, 0.95);
   drawFighter(stern + 186, DECK_W / 2 - 7.5, DECK_ALT + 1.1, 1, 0.18, 0.95);
+  drawFighter(stern + 220, DECK_W / 2 - 8.5, DECK_ALT + 1.1, 1, 0.05, 0.9);
 }
 
 function buildGates(s, cam, list) {
@@ -686,12 +751,12 @@ function buildGates(s, cam, list) {
     // with corner lights so the ellipse reads as a gate, never a slab.
     const screen = ring.map(([a, x, alt]) => proj(cam, a, x, alt));
     const depth = screen[0].z;
-    const core = Math.max(2.2, screen[0].f * (isNext ? 1.9 : 1.2));
-    list.push({ pts: screen, depth: depth + 0.5, fill: null, stroke: color, lw: core * 3.2, alpha: isNext ? 0.30 : 0.18 });
-    list.push({ pts: screen, depth, fill: null, stroke: color, lw: core, alpha: 1 });
+    const core = Math.max(1.3, screen[0].f * (isNext ? 1.0 : 0.65));
+    list.push({ pts: screen, depth: depth + 0.5, fill: null, stroke: color, lw: core * 2.4, alpha: isNext ? 0.18 : 0.10 });
+    list.push({ pts: screen, depth, fill: null, stroke: color, lw: core, alpha: 0.85 });
     for (const idx of [0, 3, 7, 10, 14, 17, 21, 24]) {
       const q = screen[idx];
-      ctxGlow(list, q, isNext ? '#ffd76a' : '#9fe8ff', Math.max(1.8, q.f * 0.7));
+      ctxGlow(list, q, isNext ? '#ffd76a' : '#9fe8ff', Math.max(1.2, q.f * 0.45));
     }
   }
 }
@@ -726,6 +791,24 @@ function buildParticles(s, cam, list) {
       }
     }
     list.push({ pts, depth: q.z, fill, stroke: null, lw: 1, alpha });
+    // Layered core so smoke and fire read as volume, not flat polygons:
+    // smoke gets a lighter inner blob, embers a hot yellow centre.
+    if (pt.kind === 'smoke' || pt.kind === 'puff') {
+      const inner = [];
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * Math.PI * 2;
+        const rr = r * 0.55 * (0.85 + 0.15 * Math.sin(i * 3.1 + pt.dist));
+        inner.push({ x: q.x + Math.cos(a) * rr, y: q.y + Math.sin(a) * rr });
+      }
+      list.push({ pts: inner, depth: q.z - 0.15, fill: '#454b58', stroke: null, lw: 1, alpha: alpha * 0.75 });
+    } else if (pt.kind === 'ember') {
+      const core = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        core.push({ x: q.x + Math.cos(a) * r * 0.45, y: q.y + Math.sin(a) * r * 0.45 });
+      }
+      list.push({ pts: core, depth: q.z - 0.15, fill: '#ffd76a', stroke: null, lw: 1, alpha: Math.min(1, alpha + 0.1) });
+    }
   }
 }
 
@@ -801,6 +884,19 @@ function buildAircraft(s, cam, list) {
   }
   const propAlpha = s.sputter ? 0.03 + Math.abs(Math.sin(p.propAngle)) * 0.04 : 0.05 + s.thrust * 0.05;
   addPoly(list, cam, disc, 'rgba(230,238,255,' + propAlpha.toFixed(3) + ')', { stroke: 'rgba(240,246,255,' + (propAlpha + 0.08).toFixed(3) + ')', lw: 1.4 });
+  // Specular arcs on the prop disc + a canopy glint so the fighter reads crafted.
+  if (!s.sputter) {
+    for (const a0 of [0.5, 2.8]) {
+      const arc = [];
+      for (let i = 0; i <= 5; i += 1) {
+        const a = a0 + i * 0.16 + p.propAngle * 0.15;
+        arc.push(V(Math.cos(a) * 1.18, Math.sin(a) * 1.18, 5.02));
+      }
+      const scr = arc.map(([a, x, alt]) => proj(cam, a, x, alt));
+      list.push({ pts: scr, depth: scr[0].z, fill: null, stroke: 'rgba(255,250,235,0.5)', lw: 1.6, alpha: 1 });
+    }
+  }
+  addPoly(list, cam, [V(-0.3, 0.98, 1.6), V(0.05, 1.04, 1.95), V(0.2, 0.86, 2.2), V(-0.18, 0.82, 1.85)], 'rgba(255,252,240,0.75)');
   if (s.sputter) {
     const a = p.propAngle;
     const dx = Math.cos(a) * 1.6; const dy = Math.sin(a) * 1.6;
@@ -842,9 +938,9 @@ function drawScene(ctx, s) {
   drawSky(ctx, s, cam);
   // Ocean base fill below the horizon, then the 3D world.
   const og = ctx.createLinearGradient(0, cam.horizon, 0, H);
-  og.addColorStop(0, '#35c6d4');
-  og.addColorStop(0.4, '#12aec2');
-  og.addColorStop(1, '#0b8fa8');
+  og.addColorStop(0, '#2b7d99');
+  og.addColorStop(0.4, '#175f7d');
+  og.addColorStop(1, '#0d425f');
   ctx.fillStyle = og;
   ctx.fillRect(0, cam.horizon, W, H - cam.horizon);
   const list = [];
@@ -881,19 +977,33 @@ function panelBox(ctx, x, y, w, h, fill, stroke, r = 12) {
   if (stroke) {
     ctx.strokeStyle = stroke;
     ctx.stroke();
+    // Worn brass rivets in the corners, vintage panel furniture.
+    ctx.fillStyle = 'rgba(216,190,130,0.75)';
+    for (const [rx, ry] of [[x + 7, y + 7], [x + w - 7, y + 7], [x + 7, y + h - 7], [x + w - 7, y + h - 7]]) {
+      ctx.beginPath(); ctx.arc(rx, ry, 1.6, 0, Math.PI * 2); ctx.fill();
+    }
   }
 }
 
-function gauge(ctx, x, y, r, label, value, min, max, unit) {
-  ctx.fillStyle = 'rgba(10,14,28,0.82)';
+function gauge(ctx, x, y, r, label, value, min, max, unit, arcs = []) {
+  // Vintage cream dial with a brass rim and dark markings.
+  ctx.fillStyle = '#ece1c4';
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = 'rgba(160,190,255,0.55)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#a8894f';
+  ctx.lineWidth = 2.4;
   ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.stroke();
   const a0 = Math.PI * 0.75;
   const a1 = Math.PI * 2.25;
   const t = clamp((value - min) / (max - min), 0, 1);
-  ctx.strokeStyle = 'rgba(200,220,255,0.5)';
+  // Coloured operating arcs (stall zone, glide band) under the ticks.
+  for (const [lo, hi, col] of arcs) {
+    const aa = a0 + (a1 - a0) * clamp((lo - min) / (max - min), 0, 1);
+    const ab = a0 + (a1 - a0) * clamp((hi - min) / (max - min), 0, 1);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 4;
+    ctx.beginPath(); ctx.arc(x, y, r - 5, aa, ab); ctx.stroke();
+  }
+  ctx.strokeStyle = '#4a4232';
   ctx.lineWidth = 1.4;
   for (let i = 0; i <= 8; i += 1) {
     const a = a0 + (a1 - a0) * (i / 8);
@@ -903,50 +1013,50 @@ function gauge(ctx, x, y, r, label, value, min, max, unit) {
     ctx.stroke();
   }
   const na = a0 + (a1 - a0) * t;
-  ctx.strokeStyle = '#ffd76a';
+  ctx.strokeStyle = '#8a2f24';
   ctx.lineWidth = 2.6;
   ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + Math.cos(na) * (r - 9), y + Math.sin(na) * (r - 9)); ctx.stroke();
-  ctx.fillStyle = '#ffd76a';
+  ctx.fillStyle = '#8a2f24';
   ctx.beginPath(); ctx.arc(x, y, 3, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#cfe0ff';
-  ctx.font = '800 11px ' + FONT;
+  ctx.fillStyle = '#3a3428';
+  ctx.font = '800 11px ' + FONT_H;
   ctx.textAlign = 'center';
   ctx.fillText(label, x, y + r - 9);
-  ctx.font = '700 10px ' + FONT;
-  ctx.fillStyle = '#8fa8d8';
+  ctx.font = '700 10px ' + FONT_H;
+  ctx.fillStyle = '#6b5f45';
   ctx.fillText(unit, x, y + r + 3);
 }
 
 function drawHUD(ctx, s) {
   const p = s.plane;
   // Top-left flight data — big and lit.
-  panelBox(ctx, 18, 16, 330, 92, 'rgba(8,12,26,0.72)', 'rgba(150,185,255,0.4)', 12);
+  panelBox(ctx, 18, 16, 330, 92, 'rgba(34,40,24,0.80)', 'rgba(196,164,96,0.55)', 12);
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#9fc4ff';
-  ctx.font = '800 14px ' + FONT;
+  ctx.fillStyle = '#d8c690';
+  ctx.font = '800 15px ' + FONT_H;
   ctx.fillText('ALT', 32, 40); ctx.fillText('SPEED', 32, 66); ctx.fillText('HDG', 32, 92);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 24px ' + FONT;
   ctx.fillText(Math.round(p.alt * 3.281) + ' FT', 98, 42);
   ctx.fillText(Math.round(p.speed) + ' KT', 98, 68);
   ctx.fillText(String(Math.round(p.heading)).padStart(3, '0') + '°', 98, 94);
-  ctx.fillStyle = '#9fc4ff';
-  ctx.font = '800 14px ' + FONT;
+  ctx.fillStyle = '#d8c690';
+  ctx.font = '800 15px ' + FONT_H;
   ctx.fillText('DIST', 232, 40);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 21px ' + FONT;
   ctx.fillText(Math.max(0, Math.round(p.dist)) + ' M', 232, 66);
-  ctx.fillStyle = '#9fc4ff';
-  ctx.font = '800 14px ' + FONT;
+  ctx.fillStyle = '#d8c690';
+  ctx.font = '800 15px ' + FONT_H;
   ctx.fillText('V/S', 232, 92);
   ctx.fillStyle = p.vs < -6 ? '#ff9a8a' : '#ffffff';
   ctx.font = '800 19px ' + FONT;
   ctx.fillText((p.vs >= 0 ? '+' : '') + p.vs.toFixed(1), 274, 94);
 
   if (s.damage && s.damage.length) {
-    panelBox(ctx, 18, 116, 330, 52, 'rgba(38,8,6,0.82)', '#ff7a6a', 12);
+    panelBox(ctx, 18, 116, 330, 52, 'rgba(44,28,18,0.86)', '#c86a4a', 12);
     ctx.fillStyle = '#ffb0a4';
-    ctx.font = '800 14px ' + FONT;
+    ctx.font = '800 15px ' + FONT_H;
     ctx.fillText('DAMAGE', 32, 136);
     ctx.fillStyle = '#ffffff';
     ctx.font = '800 16px ' + FONT;
@@ -954,14 +1064,14 @@ function drawHUD(ctx, s) {
   }
 
   // Top-right score block.
-  panelBox(ctx, W - 318, 16, 300, 92, 'rgba(8,12,26,0.72)', 'rgba(150,185,255,0.4)', 12);
-  ctx.fillStyle = '#9fc4ff';
-  ctx.font = '800 14px ' + FONT;
+  panelBox(ctx, W - 318, 16, 300, 92, 'rgba(34,40,24,0.80)', 'rgba(196,164,96,0.55)', 12);
+  ctx.fillStyle = '#d8c690';
+  ctx.font = '800 15px ' + FONT_H;
   ctx.fillText('LEVEL ' + s.level + ' — ' + LEVELS[s.level].name, W - 304, 40);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 23px ' + FONT;
   ctx.fillText('SCORE ' + (s.screen === 'end' ? s.score : s.score + gateScore(s)), W - 304, 68);
-  ctx.fillStyle = '#cfe0ff';
+  ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 14px ' + FONT;
   const hits = s.gates.filter((g) => g.state === 'hit').length;
   ctx.fillText('BEST ' + s.best + '   GATES ' + hits + '/3   TRAPS ' + s.traps, W - 304, 92);
@@ -982,83 +1092,83 @@ function drawHUD(ctx, s) {
   ctx.textAlign = 'center';
   warns.forEach(([txt, col], i) => {
     const x = W / 2 + (i - (warns.length - 1) / 2) * 150;
-    panelBox(ctx, x - 66, 118, 132, 30, 'rgba(20,10,8,0.78)', col, 10);
+    panelBox(ctx, x - 66, 118, 132, 30, 'rgba(36,32,20,0.84)', col, 10);
     ctx.fillStyle = col;
-    ctx.font = '800 17px ' + FONT;
+    ctx.font = '800 18px ' + FONT_H;
     ctx.fillText(txt, x, 139);
   });
 
   if (s.messageT > 0 && s.message) {
-    panelBox(ctx, W / 2 - 240, 156, 480, 34, 'rgba(8,12,26,0.7)', 'rgba(150,185,255,0.35)', 12);
+    panelBox(ctx, W / 2 - 240, 156, 480, 34, 'rgba(34,40,24,0.78)', 'rgba(196,164,96,0.45)', 12);
     ctx.fillStyle = '#ffe9b0';
     ctx.font = '800 18px ' + FONT;
     ctx.fillText(s.message, W / 2, 179);
   }
 
   // Bottom instrument strip: lit gauges + throttle.
-  ctx.fillStyle = 'rgba(6,9,20,0.78)';
+  ctx.fillStyle = 'rgba(28,34,20,0.86)';
   ctx.fillRect(0, H - 108, W, 108);
-  ctx.strokeStyle = 'rgba(150,185,255,0.35)';
+  ctx.strokeStyle = 'rgba(196,164,96,0.45)';
   ctx.beginPath(); ctx.moveTo(0, H - 108); ctx.lineTo(W, H - 108); ctx.stroke();
-  gauge(ctx, 120, H - 54, 42, 'SPEED', p.speed, 40, 190, 'KT');
+  gauge(ctx, 120, H - 54, 42, 'SPEED', p.speed, 40, 190, 'KT', [[40, 102, '#b03a2a']]);
   gauge(ctx, 250, H - 54, 42, 'ALT', p.alt * 3.281, 0, 900, 'FT');
   gauge(ctx, 380, H - 54, 42, 'HDG', p.heading, 0, 360, 'DEG');
-  gauge(ctx, 510, H - 54, 42, 'V/S', p.vs, -12, 12, 'M/S');
+  gauge(ctx, 510, H - 54, 42, 'V/S', p.vs, -12, 12, 'M/S', [[-5.5, 0.5, '#4a7d3a'], [-12, -7, '#b03a2a']]);
   // Throttle bar.
-  ctx.fillStyle = '#9fc4ff';
+  ctx.fillStyle = '#d8c690';
   ctx.font = '800 13px ' + FONT;
   ctx.textAlign = 'left';
   ctx.fillText('THROTTLE', 600, H - 84);
-  panelBox(ctx, 600, H - 76, 220, 16, 'rgba(40,52,84,0.9)', null, 6);
+  panelBox(ctx, 600, H - 76, 220, 16, 'rgba(54,58,40,0.92)', null, 6);
   const throttleW = 220 * p.throttle * (s.level === 2 ? s.thrust : 1);
   if (throttleW > 0) panelBox(ctx, 600, H - 76, throttleW, 16, s.sputter ? '#ff7a6a' : '#ffd76a', null, 6);
-  ctx.fillStyle = '#cfe0ff';
+  ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 12px ' + FONT;
   ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
   ctx.fillText('Arrows / WASD / mouse steer · P pause · R restart', 600, H - 24);
   // Meatball instrument: compact glide-slope track anchored in the strip.
   const mx = 884;
   const my = H - 54;
-  panelBox(ctx, mx - 9, my - 32, 18, 64, 'rgba(16,24,48,0.9)', 'rgba(150,185,255,0.45)', 7);
+  panelBox(ctx, mx - 9, my - 32, 18, 64, 'rgba(34,40,24,0.94)', 'rgba(196,164,96,0.6)', 7);
   ctx.fillStyle = '#7dffb0';
   ctx.fillRect(mx - 9, my - 2, 18, 4);
   const ballY = my + clamp(-err * 1.15, -25, 25);
   ctx.fillStyle = Math.abs(err) <= 5 ? '#ffd76a' : '#ff9a5a';
   ctx.beginPath(); ctx.arc(mx, ballY, 5.5, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = '#9fc4ff';
+  ctx.fillStyle = '#d8c690';
   ctx.font = '800 11px ' + FONT;
   ctx.textAlign = 'center';
   ctx.fillText('BALL', mx, my - 38);
   // Approach cue text.
   ctx.textAlign = 'right';
-  ctx.fillStyle = '#cfe0ff';
-  ctx.font = '800 14px ' + FONT;
+  ctx.fillStyle = '#e6dcc0';
+  ctx.font = '800 15px ' + FONT_H;
   const cue = s.phase === 'trap' ? 'WIRE CAUGHT — STOPPING' : p.dist > 1200 ? 'FLY THE GATES' : p.dist > 500 ? 'FINAL — BALL CENTERED' : 'IN CLOSE — TRAP THE WIRE';
   ctx.fillText(cue, W - 24, H - 44);
   ctx.font = '700 12px ' + FONT;
-  ctx.fillStyle = '#8fa8d8';
+  ctx.fillStyle = '#b3a67f';
   ctx.fillText('A-17 KESTREL · VF-9 · CVL DAWNBREAKER', W - 24, H - 24);
 }
 
 function panel(ctx, x, y, w, h, alpha = 0.82) {
-  panelBox(ctx, x, y, w, h, 'rgba(7,10,22,' + alpha + ')', 'rgba(150,185,255,0.45)', 14);
+  panelBox(ctx, x, y, w, h, 'rgba(30,36,22,' + alpha + ')', 'rgba(196,164,96,0.6)', 14);
 }
 
 function drawTitle(ctx, s) {
   panel(ctx, W / 2 - 290, 78, 580, 232, 0.55);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd76a';
-  ctx.font = '800 44px ' + FONT;
+  ctx.font = '800 48px ' + FONT_H;
   ctx.fillText('DUSK TRAP', W / 2, 134);
-  ctx.fillStyle = '#cfe0ff';
+  ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 17px ' + FONT;
   ctx.fillText('Carrier landing at last light', W / 2, 164);
   ctx.font = '600 15px ' + FONT;
-  ctx.fillStyle = '#e8ecf4';
+  ctx.fillStyle = '#f0e8d2';
   ctx.fillText('Fly the A-17 Kestrel through the approach gates and trap a wire', W / 2, 194);
   ctx.fillText('on the Dawnbreaker. Three levels: clear dusk, a sputtering engine,', W / 2, 216);
   ctx.fillText('then a battle-damaged aircraft with a leaking tank.', W / 2, 238);
-  ctx.fillStyle = '#9fc4ff';
+  ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 264);
   ctx.fillText('P — pause · R — restart', W / 2, 284);
@@ -1073,22 +1183,29 @@ function drawEnd(ctx, s) {
   panel(ctx, W / 2 - 280, crash ? 72 : 140, 560, crash ? 236 : 320, crash ? 0.5 : 0.82);
   const dy = crash ? -62 : 0;
   ctx.textAlign = 'center';
-  ctx.fillStyle = o.kind === 'trap' ? '#7dffb0' : '#ffb35a';
-  ctx.font = '800 40px ' + FONT;
+  ctx.fillStyle = o.kind === 'trap' ? '#b5d99a' : '#ffb35a';
+  ctx.font = '800 42px ' + FONT_H;
   ctx.fillText(o.title, W / 2, 214 + dy);
-  ctx.fillStyle = '#e8ecf4';
+  ctx.fillStyle = '#f0e8d2';
   ctx.font = '600 17px ' + FONT;
   ctx.fillText(o.detail, W / 2, 252 + dy);
-  ctx.fillStyle = '#cfe0ff';
+  ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 18px ' + FONT;
   ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, 296 + dy);
+  if (o.kind === 'trap' && o.grade) {
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = '800 20px ' + FONT;
+    ctx.fillText('LSO GRADE — ' + o.grade, W / 2, 314 + dy);
+    ctx.fillStyle = '#e6dcc0';
+    ctx.font = '700 18px ' + FONT;
+  }
   ctx.fillText('Score ' + s.score + ' · Best ' + s.best + ' · Traps ' + s.traps, W / 2, 326 + dy);
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 19px ' + FONT;
   if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, 382 + dy);
   else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, 382 + dy);
   else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, 382 + dy);
-  ctx.fillStyle = '#9fc4ff';
+  ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('R — back to Level 1', W / 2, 412 + dy);
 }
@@ -1097,9 +1214,9 @@ function drawPaused(ctx, s) {
   panel(ctx, W / 2 - 200, 240, 400, 150);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd76a';
-  ctx.font = '800 34px ' + FONT;
+  ctx.font = '800 36px ' + FONT_H;
   ctx.fillText('PAUSED', W / 2, 306);
-  ctx.fillStyle = '#cfe0ff';
+  ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 16px ' + FONT;
   ctx.fillText('P or Space to resume', W / 2, 344);
 }
@@ -1118,15 +1235,14 @@ function stageShot(s, name) {
   if (name === 'play') {
     resetApproach(s, 1);
     s.screen = 'play';
-    s.plane.dist = 215;
-    s.plane.alt = idealAlt(215) + 1.5;
-    s.plane.x = -4;
+    s.plane.dist = 122;
+    s.plane.alt = idealAlt(122) + 1;
+    s.plane.x = -3;
     s.plane.speed = 118;
     s.plane.throttle = 0.66;
-    s.plane.bank = 0.24;
+    s.plane.bank = 0.17;
     s.plane.heading = 271;
-    s.gates[0].state = 'hit';
-    s.gates[1].state = 'hit';
+    s.gates.forEach((g) => { g.state = 'hit'; });
     s.message = 'FINAL — BALL CENTERED';
     s.messageT = 2;
     s.time = 14;
@@ -1149,8 +1265,8 @@ function stageShot(s, name) {
     s.message = 'ENGINE ROUGH — MIND YOUR ENERGY';
     s.messageT = 2;
     s.time = 22;
-    for (let i = 0; i < 6; i += 1) {
-      s.particles.push({ x: 10 + (i % 2 ? -1.6 : 1.6) + (s.rng() - 0.5) * 1.2, alt: s.plane.alt + 0.3 + s.rng() * 0.7, dist: 297 - i * 0.8, life: 1.2, size: 0.55 + s.rng() * 0.45, kind: i === 2 ? 'ember' : 'smoke', vx: (s.rng() - 0.5) * 3, valt: 1.4 });
+    for (let i = 0; i < 9; i += 1) {
+      s.particles.push({ x: 10 + (i % 2 ? -1.6 : 1.6) + (s.rng() - 0.5) * 1.2, alt: s.plane.alt + 0.3 + s.rng() * 0.7 + i * 0.35, dist: 297 - i * 1.6, life: 1.2, size: 0.5 + i * 0.14 + s.rng() * 0.3, kind: i === 2 ? 'ember' : 'smoke', vx: (s.rng() - 0.5) * 3, valt: 1.4 });
     }
     return;
   }
@@ -1166,14 +1282,19 @@ function stageShot(s, name) {
     s.plane.throttle = 0.2;
     s.plane.heading = 270;
     s.fuel = 41;
-    s.outcome = { wire: 3, bonus: 260 };
+    s.outcome = { wire: 3, bonus: 260, grade: 'OK 3-WIRE' };
     s.gates.forEach((g) => { g.state = 'hit'; });
-    s.message = 'WIRE 3 — TRAPPED';
+    s.message = 'OK 3-WIRE — TRAPPED';
     s.messageT = 2;
     s.time = 38;
     for (let i = 0; i < 5; i += 1) {
       s.particles.push({ x: 2 + (s.rng() - 0.5) * 8, alt: DECK_ALT + 4.5 + i * 1.1, dist: -42 - i * 2, life: 0.8, size: 0.35 + s.rng() * 0.25, kind: 'smoke' });
     }
+    // White tire smoke at the wheels + one fire core from the damaged engine.
+    for (let i = 0; i < 7; i += 1) {
+      s.particles.push({ x: 2 + (i % 2 ? -1.4 : 1.4) + (s.rng() - 0.5) * 1.6, alt: DECK_ALT + 0.8 + s.rng() * 1.2, dist: -41.5 - i * 0.7, life: 0.85, size: 0.3 + s.rng() * 0.3, kind: 'spray' });
+    }
+    s.particles.push({ x: 3.4, alt: DECK_ALT + 2.2, dist: -43.5, life: 0.7, size: 0.5, kind: 'ember', vx: 1, valt: 2.2 });
     return;
   }
   if (name === 'end') {
