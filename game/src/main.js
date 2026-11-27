@@ -21,7 +21,8 @@
 // - LSO landing grades: every trap is graded OK / FAIR / NO GRADE from the wire
 //   caught, centreline error, speed, and sink rate, shown on the trap banner
 //   and the end panel.
-// - Software-rendered 3D on Canvas2D at dusk: chase camera, indigo-to-amber
+// - Software-rendered 3D on Canvas2D at dusk: switchable chase and cockpit
+//   views (C toggles), indigo-to-amber
 //   sky with a low sun and its reflection path on the sea, a low-poly carrier
 //   with a lit flight deck, deck crew in coloured jerseys, parked aircraft,
 //   tire-skid streaks, island superstructure, a foam wake, subtle glide-path
@@ -30,7 +31,7 @@
 //   warnings). Traps bend the caught wire around the tailhook in a burst of
 //   tire smoke, with the aircraft's shadow cast on the deck.
 // - Controls: Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle,
-//   P pause, R restart, Space/click to confirm.
+//   C cockpit/chase view, P pause, R restart, Space/click to confirm.
 // - Deterministic scenes for screenshots: ?shot=start|play|engine|trap|end with
 //   &seed=N stages that scene, paints it twice, and sets window.__shotReady.
 //
@@ -87,6 +88,7 @@ function createState(seed) {
   return {
     rng, clouds, stars,
     screen: 'title', // title | play | paused | end
+    view: 'chase', // chase | cockpit (C toggles during play)
     level: 1, traps: 0,
     score: 0, best: 0,
     time: 0,
@@ -402,6 +404,17 @@ const CAM_UP = 4.2; // metres above the plane
 function makeCam(s) {
   const p = s.plane;
   const trapped = s.phase === 'trap';
+  if (s.view === 'cockpit') {
+    // Pilot's seat: just above the nose line, looking down the glide slope
+    // so the deck stays centred and flyable. The trap phase keeps a longer
+    // back offset so deck polygons near the stern still project.
+    return {
+      x: p.x + p.bank * 1.2,
+      alt: p.alt + (trapped ? 3.4 : 1.35),
+      back: trapped ? 46 : 2.2,
+      horizon: 314 + p.pitch * 30 + clamp((p.alt - idealAlt(Math.max(0, p.dist))) * 0.3, -12, 12),
+    };
+  }
   return {
     x: p.x - p.bank * 3,
     alt: p.alt + (trapped ? 8.5 : CAM_UP),
@@ -475,6 +488,8 @@ function drawSky(ctx, s, cam) {
     ctx.beginPath();
     ctx.ellipse(x, c.y, c.w / 2, 10 + c.layer * 12, 0, 0, Math.PI * 2);
     ctx.ellipse(x + c.w * 0.22, c.y + 7, c.w / 3, 8 + c.layer * 9, 0, 0, Math.PI * 2);
+    ctx.ellipse(x - c.w * 0.24, c.y + 5, c.w / 3.4, 7 + c.layer * 8, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + c.w * 0.05, c.y - 6, c.w / 3.8, 7 + c.layer * 7, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.globalAlpha = c.a * 0.35;
     ctx.fillStyle = '#ff9a5a';
@@ -553,7 +568,7 @@ function buildIslands(s, cam, list) {
 
 function ctxGlow(list, q, color, r) {
   const pts = [];
-  for (let i = 0; i < 8; i += 1) { const a = (i / 8) * Math.PI * 2; pts.push({ x: q.x + Math.cos(a) * r, y: q.y + Math.sin(a) * r }); }
+  for (let i = 0; i < 12; i += 1) { const a = (i / 12) * Math.PI * 2; pts.push({ x: q.x + Math.cos(a) * r, y: q.y + Math.sin(a) * r }); }
   list.push({ pts, depth: q.z, fill: color, stroke: null, lw: 1, alpha: 0.9 });
 }
 
@@ -565,13 +580,16 @@ function buildCarrier(s, cam, list) {
   const hullHw = hw + 3.5;
   const bowHw = hw * 0.42; // tapered bow
   const taperZ = bow - 46;
+  const midZ = bow - 24; // mid bow station so the hull curve bends in two steps
+  const midHw = hw * 0.72;
+  const midHullHw = hullHw * 0.78;
   // In the trap phase the camera sits over the deck, so bias the carrier
   // group nearer in paint order: the near ocean bands must not paint over
   // the deck the plane is sitting on.
   const db = s.phase === 'trap' ? -60 : 0;
-  // Hull sides with a tapered bow, stern transom, and a waterline stripe.
-  addPoly(list, cam, [[stern, -hullHw, 0], [taperZ, -hullHw, 0], [bow, -bowHw - 2, 2], [bow, -bowHw, DECK_ALT], [taperZ, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#5d6d7e', { depthBias: db });
-  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, bowHw + 2, 2], [taperZ, hullHw, 0]], '#6d7f92', { depthBias: db });
+  // Hull sides with a two-step tapered bow, stern transom, waterline stripe.
+  addPoly(list, cam, [[stern, -hullHw, 0], [taperZ, -hullHw, 0], [midZ, -midHullHw, 1], [bow, -bowHw - 2, 2], [bow, -bowHw, DECK_ALT], [midZ, -midHw, DECK_ALT], [taperZ, -hw, DECK_ALT], [stern, -hw, DECK_ALT]], '#5d6d7e', { depthBias: db });
+  addPoly(list, cam, [[stern, hullHw, 0], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [midZ, midHw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, bowHw + 2, 2], [midZ, midHullHw, 1], [taperZ, hullHw, 0]], '#6d7f92', { depthBias: db });
   addPoly(list, cam, [[stern, -hullHw, 0], [stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [stern, hullHw, 0]], '#4c5a6a', { depthBias: db });
   addPoly(list, cam, [[stern, -hullHw - 0.2, 3.2], [taperZ, -hullHw - 0.2, 3.2], [bow, -bowHw - 1.8, 4.2], [bow, -bowHw - 1.8, 6.4], [taperZ, -hullHw - 0.2, 5.6], [stern, -hullHw - 0.2, 5.6]], 'rgba(255,122,60,0.55)');
   addPoly(list, cam, [[stern, hullHw + 0.2, 3.2], [stern, hullHw + 0.2, 5.6], [taperZ, hullHw + 0.2, 5.6], [bow, bowHw + 1.8, 6.4], [bow, bowHw + 1.8, 4.2], [taperZ, hullHw + 0.2, 3.2]], 'rgba(255,122,60,0.45)');
@@ -579,8 +597,11 @@ function buildCarrier(s, cam, list) {
   for (const side of [-1, 1]) {
     addPoly(list, cam, [[stern, side * (hw + 1.6), DECK_ALT - 1.1], [taperZ, side * (hw + 1.6), DECK_ALT - 1.1], [bow - 6, side * (bowHw + 1.4), DECK_ALT - 1.1], [bow - 6, side * (bowHw + 0.2), DECK_ALT - 1.1], [taperZ, side * hw, DECK_ALT - 1.1], [stern, side * hw, DECK_ALT - 1.1]], '#54657a', { depthBias: db });
   }
-  // Deck top with tapered bow.
-  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, -bowHw, DECK_ALT], [taperZ, -hw, DECK_ALT]], '#7e8b99', { stroke: 'rgba(255,244,180,0.95)', lw: 2, depthBias: db });
+  // Deck top with tapered bow, plus warm gradient strips so the deck
+  // shades from a lit stern toward a cooler bow instead of one flat facet.
+  addPoly(list, cam, [[stern, -hw, DECK_ALT], [stern, hw, DECK_ALT], [taperZ, hw, DECK_ALT], [midZ, midHw, DECK_ALT], [bow, bowHw, DECK_ALT], [bow, -bowHw, DECK_ALT], [midZ, -midHw, DECK_ALT], [taperZ, -hw, DECK_ALT]], '#7e8b99', { stroke: 'rgba(255,244,180,0.95)', lw: 2, depthBias: db });
+  addPoly(list, cam, [[stern, -hw, DECK_ALT + 0.03], [stern, hw, DECK_ALT + 0.03], [stern + 70, hw, DECK_ALT + 0.03], [stern + 70, -hw, DECK_ALT + 0.03]], 'rgba(255,190,120,0.13)', { depthBias: db });
+  addPoly(list, cam, [[stern + 70, -hw, DECK_ALT + 0.03], [stern + 70, hw, DECK_ALT + 0.03], [stern + 150, hw, DECK_ALT + 0.03], [stern + 150, -hw, DECK_ALT + 0.03]], 'rgba(255,190,120,0.06)', { depthBias: db });
   // Angled landing strip shading.
   addPoly(list, cam, [[stern + 6, -hw + 4, DECK_ALT + 0.06], [stern + 6, hw - 9, DECK_ALT + 0.06], [bow - 30, hw - 16, DECK_ALT + 0.06], [bow - 30, -hw + 11, DECK_ALT + 0.06]], 'rgba(255,255,255,0.05)', { depthBias: db });
   // Deck plank seams so the deck surface reads under the aircraft.
@@ -650,6 +671,8 @@ function buildCarrier(s, cam, list) {
   const ix = hw - 4.5;
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix - 3.4, DECK_ALT + 17]], '#7d8b9b');
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17]], '#93a3b5');
+  // Lit rim along the island roof edge so the block reads less faceted.
+  addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.4, DECK_ALT + 17], [iz + 9, ix - 3.0, DECK_ALT + 17.3], [iz - 9, ix - 3.0, DECK_ALT + 17.3]], 'rgba(255,214,150,0.5)');
   addPoly(list, cam, [[iz - 9, ix + 3.4, DECK_ALT], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT + 17], [iz + 9, ix + 3.4, DECK_ALT]], '#667789');
   addPoly(list, cam, [[iz - 9, ix - 3.4, DECK_ALT], [iz - 9, ix - 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT + 17], [iz - 9, ix + 3.4, DECK_ALT]], '#c2a284');
   // Bridge window band wrapping the island front and inboard face.
@@ -697,43 +720,111 @@ function buildCarrier(s, cam, list) {
   }
 }
 
-// Distant friendly fighters on a CAP orbit around the carrier, plus one
-// parked aircraft on the bow deck. Positions derive from s.time only, so
-// shot scenes stay deterministic.
+// Friendly fighters on a CAP orbit around the carrier, plus a parked
+// aircraft row on the bow deck. Positions derive from s.time only, so
+// shot scenes stay deterministic. The CAP orbit is close and the aircraft
+// are drawn large enough to read as fighters in still frames, while staying
+// secondary to the player's Kestrel.
 function buildCapAircraft(s, cam, list) {
   const stern = s.plane.dist;
-  const centerA = stern + DECK_LEN * 0.55;
-  const drawFighter = (a0, x0, alt0, fa, fx, scale) => {
+  const centerA = stern + DECK_LEN * 0.52;
+  const drawFighter = (a0, x0, alt0, fa, fx, scale, opts = {}) => {
     const fl = Math.hypot(fa, fx) || 1;
     const fA = fa / fl; const fX = fx / fl;
     const rA = -fX; const rX = fA;
-    const V = (lx, ly, lz) => [a0 + (fA * lz + rA * lx) * scale, x0 + (fX * lz + rX * lx) * scale, alt0 + ly * scale];
-    // Wings with the squadron's orange tip stripe.
-    addPoly(list, cam, [V(-6.4, 0.15, 0.5), V(6.4, 0.15, 0.5), V(6.4, 0.15, -1.1), V(-6.4, 0.15, -1.1)], '#478fd2');
-    addPoly(list, cam, [V(4.6, 0.22, 0.45), V(5.5, 0.22, 0.45), V(5.5, 0.22, -1.05), V(4.6, 0.22, -1.05)], '#ff7a3c');
-    addPoly(list, cam, [V(-5.5, 0.22, 0.45), V(-4.6, 0.22, 0.45), V(-4.6, 0.22, -1.05), V(-5.5, 0.22, -1.05)], '#ff7a3c');
-    // Fuselage, tailplane, fin, canopy.
-    addPoly(list, cam, [V(0, 0.5, 5.2), V(0.85, 0, 1.2), V(0.6, -0.2, -4.6), V(-0.6, -0.2, -4.6), V(-0.85, 0, 1.2)], '#5b93cf');
-    addPoly(list, cam, [V(-2.2, 0.1, -4.2), V(2.2, 0.1, -4.2), V(1.9, 0.1, -5.2), V(-1.9, 0.1, -5.2)], '#3573b8');
-    addPoly(list, cam, [V(0, 0.3, -4.0), V(0, 1.5, -4.9), V(0, 0.3, -5.4)], '#ff7a3c');
-    addPoly(list, cam, [V(-0.4, 0.55, 1.0), V(0.4, 0.55, 1.0), V(0.3, 0.95, 2.0), V(-0.3, 0.95, 2.0)], 'rgba(170,220,255,0.9)');
-    // Prop blur at the nose.
-    const nose = proj(cam, ...V(0, 0.2, 5.5));
-    if (nose.z >= 3) ctxGlow(list, nose, 'rgba(235,242,255,0.35)', Math.max(1.6, nose.f * 1.5 * scale));
+    const bank = opts.bank || 0;
+    const V = (lx, ly, lz) => [a0 + (fA * lz + rA * lx) * scale, x0 + (fX * lz + rX * lx) * scale, alt0 + (ly + lx * bank) * scale];
+    const outline = 'rgba(14,26,48,0.6)';
+    // Contact shadow so parked aircraft sit on the deck instead of floating.
+    if (opts.parked) {
+      const shadow = [];
+      for (let i = 0; i < 14; i += 1) {
+        const a = (i / 14) * Math.PI * 2;
+        shadow.push(V(Math.cos(a) * 7.3, -1.02, -0.2 + Math.sin(a) * 5.9));
+      }
+      addPoly(list, cam, shadow, 'rgba(10,16,28,0.34)', { depthBias: 3 });
+    }
+    // Wings: dark underside first, then the lit top surface with the
+    // squadron's orange tip stripes and white bands.
+    if (opts.folded) {
+      // Folded outer panels standing upright, as parked carrier aircraft do.
+      for (const side of [-1, 1]) {
+        addPoly(list, cam, [V(side * 0.6, 0.05, 0.55), V(side * 3.0, 0.18, 0.45), V(side * 3.0, 0.18, -1.0), V(side * 0.6, 0.05, -1.05)], side < 0 ? '#3573b8' : '#478fd2', { stroke: outline, lw: 1.1 });
+        addPoly(list, cam, [V(side * 2.9, 0.2, 0.5), V(side * 3.35, 2.5, 0.3), V(side * 3.35, 2.5, -0.85), V(side * 2.9, 0.2, -1.0)], side < 0 ? '#2c649f' : '#3f83c4', { stroke: outline, lw: 1.1 });
+        addPoly(list, cam, [V(side * 3.05, 1.9, 0.38), V(side * 3.32, 2.45, 0.3), V(side * 3.32, 2.45, -0.8), V(side * 3.05, 1.9, -0.88)], '#ff7a3c');
+      }
+    } else {
+      addPoly(list, cam, [V(-6.4, -0.05, 0.5), V(6.4, -0.05, 0.5), V(6.4, -0.05, -1.1), V(-6.4, -0.05, -1.1)], '#21456f');
+      addPoly(list, cam, [V(-6.4, 0.15, 0.5), V(6.4, 0.15, 0.5), V(6.4, 0.15, -1.1), V(-6.4, 0.15, -1.1)], '#478fd2', { stroke: outline, lw: 1.2 });
+      addPoly(list, cam, [V(4.6, 0.22, 0.45), V(5.5, 0.22, 0.45), V(5.5, 0.22, -1.05), V(4.6, 0.22, -1.05)], '#ff7a3c');
+      addPoly(list, cam, [V(-5.5, 0.22, 0.45), V(-4.6, 0.22, 0.45), V(-4.6, 0.22, -1.05), V(-5.5, 0.22, -1.05)], '#ff7a3c');
+      addPoly(list, cam, [V(5.7, 0.23, 0.44), V(6.2, 0.23, 0.44), V(6.2, 0.23, -1.04), V(5.7, 0.23, -1.04)], '#ffffff');
+      addPoly(list, cam, [V(-6.2, 0.23, 0.44), V(-5.7, 0.23, 0.44), V(-5.7, 0.23, -1.04), V(-6.2, 0.23, -1.04)], '#ffffff');
+    }
+    // Fuselage with spine stripe and nose band, tailplane, fin, canopy.
+    // A darker lower band under the main body gives the fuselage a rounded,
+    // gradient-shaded read instead of one flat facet.
+    addPoly(list, cam, [V(0, 0.5, 5.2), V(0.85, 0, 1.2), V(0.6, -0.2, -4.6), V(-0.6, -0.2, -4.6), V(-0.85, 0, 1.2)], '#5b93cf', { stroke: outline, lw: 1.2 });
+    addPoly(list, cam, [V(-0.85, 0, 1.2), V(0.85, 0, 1.2), V(0.6, -0.2, -4.6), V(-0.6, -0.2, -4.6)], '#315f9e');
+    addPoly(list, cam, [V(-0.3, 0.56, 4.3), V(0.3, 0.56, 4.3), V(0.38, 0.56, -3.6), V(-0.38, 0.56, -3.6)], 'rgba(255,255,255,0.75)');
+    addPoly(list, cam, [V(-0.62, 0.52, 4.15), V(0.62, 0.52, 4.15), V(0.7, 0.52, 3.45), V(-0.7, 0.52, 3.45)], '#ff7a3c');
+    addPoly(list, cam, [V(-2.2, 0.1, -4.2), V(2.2, 0.1, -4.2), V(1.9, 0.1, -5.2), V(-1.9, 0.1, -5.2)], '#3573b8', { stroke: outline, lw: 1 });
+    addPoly(list, cam, [V(0, 0.3, -4.0), V(0, 1.6, -4.9), V(0, 0.3, -5.4)], '#ff7a3c', { stroke: outline, lw: 1 });
+    addPoly(list, cam, [V(-0.45, 0.55, 0.9), V(0.45, 0.55, 0.9), V(0.4, 0.86, 1.5), V(-0.4, 0.86, 1.5)], 'rgba(170,220,255,0.92)', { stroke: outline, lw: 1 });
+    addPoly(list, cam, [V(-0.4, 0.86, 1.5), V(0.4, 0.86, 1.5), V(0.34, 1.05, 2.1), V(-0.34, 1.05, 2.1)], 'rgba(195,230,255,0.92)');
+    addPoly(list, cam, [V(-0.28, 1.02, 1.55), V(0.05, 1.06, 1.95), V(0.22, 0.98, 1.7), V(-0.1, 0.94, 1.35)], 'rgba(255,255,255,0.9)');
+    if (opts.parked) {
+      // Stationary propeller blades on parked aircraft.
+      addPoly(list, cam, [V(-0.14, 0.2, 5.55), V(0.14, 0.2, 5.55), V(0.3, 1.9, 5.5), V(-0.05, 1.9, 5.5)], '#20263a');
+      addPoly(list, cam, [V(-0.14, 0.2, 5.55), V(0.14, 0.2, 5.55), V(-1.5, -0.75, 5.5), V(-1.75, -0.45, 5.5)], '#20263a');
+      addPoly(list, cam, [V(-0.14, 0.2, 5.55), V(0.14, 0.2, 5.55), V(1.75, -0.45, 5.5), V(1.5, -0.75, 5.5)], '#20263a');
+      addPoly(list, cam, [V(0, 0.2, 5.85), V(0.34, 0.42, 5.5), V(-0.34, 0.42, 5.5)], '#ff7a3c');
+    } else {
+      // Prop blur disc with specular arcs, spinner, and nav lights.
+      const disc = [];
+      for (let i = 0; i < 24; i += 1) {
+        const a = (i / 24) * Math.PI * 2;
+        disc.push(V(Math.cos(a) * 1.62, 0.2 + Math.sin(a) * 1.62, 5.55));
+      }
+      addPoly(list, cam, disc, 'rgba(235,242,255,0.20)', { stroke: 'rgba(240,246,255,0.5)', lw: 1.2 });
+      for (const a0 of [0.6, 3.4]) {
+        const arc = [];
+        for (let i = 0; i <= 4; i += 1) {
+          const a = a0 + i * 0.18;
+          arc.push(V(Math.cos(a) * 1.42, 0.2 + Math.sin(a) * 1.42, 5.58));
+        }
+        const scr = arc.map(([a, x, alt]) => proj(cam, a, x, alt));
+        if (scr[0].z >= 3) list.push({ pts: scr, depth: scr[0].z - 0.2, fill: null, stroke: 'rgba(255,255,255,0.75)', lw: 1.6, alpha: 0.8 });
+      }
+      addPoly(list, cam, [V(0, 0.2, 5.95), V(0.36, 0.44, 5.55), V(-0.36, 0.44, 5.55)], '#ff7a3c');
+      const tipL = proj(cam, ...V(-6.4, 0.2, -0.3));
+      const tipR = proj(cam, ...V(6.4, 0.2, -0.3));
+      if (tipL.z >= 3) ctxGlow(list, tipL, 'rgba(255,90,80,0.95)', Math.max(1.8, tipL.f * 0.32 * scale));
+      if (tipR.z >= 3) ctxGlow(list, tipR, 'rgba(120,255,160,0.95)', Math.max(1.8, tipR.f * 0.32 * scale));
+      // Faint exhaust streak so the CAP reads as moving through the dusk.
+      addPoly(list, cam, [V(-0.45, 0.05, -5.3), V(0.45, 0.05, -5.3), V(0.75, 0.25, -9.5), V(-0.75, 0.25, -9.5)], 'rgba(30,34,48,0.16)');
+    }
   };
-  for (let i = 0; i < 2; i += 1) {
-    const ang = s.time * 0.14 + i * Math.PI * 0.92 + 0.7;
-    const rad = 118 + i * 38;
-    const a0 = centerA + Math.cos(ang) * rad;
-    const x0 = Math.sin(ang) * rad * 0.82;
-    const alt0 = 56 + i * 13 + Math.sin(ang * 2) * 3;
-    // Tangent heading for a counter-clockwise orbit.
-    drawFighter(a0, x0, alt0, -Math.sin(ang), Math.cos(ang) * 0.82, 1.35);
+  // Two CAP fighters on close elliptical orbits, banked into the turn. The
+  // phases place one clearly in frame on the play and engine shot scenes.
+  const caps = [
+    { ra: 118, rx: 92, w: 0.21, phase: 0.88, alt: 50, scale: 2.05 },
+    { ra: 150, rx: 122, w: 0.20, phase: -1.85, alt: 68, scale: 1.85 },
+  ];
+  for (const cap of caps) {
+    const ang = cap.phase + s.time * cap.w;
+    const a0 = centerA + Math.cos(ang) * cap.ra;
+    const x0 = Math.sin(ang) * cap.rx;
+    const alt0 = cap.alt + Math.sin(ang * 2) * 3;
+    // Tangent heading along the orbit; bank slopes the inner wing down.
+    drawFighter(a0, x0, alt0, -Math.sin(ang) * cap.ra, Math.cos(ang) * cap.rx, cap.scale, { bank: -0.24 });
   }
-  // Parked aircraft row on the starboard bow deck, clear of the landing strip.
-  drawFighter(stern + 150, DECK_W / 2 - 7.5, DECK_ALT + 1.1, 1, 0.12, 0.95);
-  drawFighter(stern + 186, DECK_W / 2 - 7.5, DECK_ALT + 1.1, 1, 0.18, 0.95);
-  drawFighter(stern + 220, DECK_W / 2 - 8.5, DECK_ALT + 1.1, 1, 0.05, 0.9);
+  // Parked aircraft on the bow deck, clear of the landing strip: one on
+  // starboard beside the touchdown zone, two on the open port bow (one
+  // with folded wings), placed where the cover and trap cameras see them.
+  drawFighter(stern + 72, 14.8, DECK_ALT + 1.1, 1, -0.06, 1.22, { parked: true });
+  drawFighter(stern + 112, -15.2, DECK_ALT + 1.1, 1, 0.05, 1.16, { parked: true, folded: true });
+  drawFighter(stern + 152, -15.8, DECK_ALT + 1.1, 1, -0.03, 1.1, { parked: true });
 }
 
 function buildGates(s, cam, list) {
@@ -769,8 +860,10 @@ function buildParticles(s, cam, list) {
   for (const pt of s.particles) {
     const ahead = s.plane.dist - pt.dist;
     // Particles behind the aircraft sit between camera and plane and render
-    // as huge clipped blobs; only draw what is ahead of the aircraft.
-    if (ahead < 1.5) continue;
+    // as huge clipped blobs; only draw what is ahead of the aircraft. In
+    // cockpit view, near particles loom as rocks — the cowling smoke wisps
+    // carry the effect instead.
+    if (ahead < (s.view === 'cockpit' ? 16 : 1.5)) continue;
     const q = proj(cam, ahead, pt.x, pt.alt);
     if (q.z < 4) continue;
     const maxR = pt.kind === 'smoke' ? 13 : pt.kind === 'spray' ? 42 : 14;
@@ -788,8 +881,8 @@ function buildParticles(s, cam, list) {
       pts.push({ x: q.x - px * len * 0.4 + py * r * 0.55, y: q.y - py * len * 0.4 - px * r * 0.55 });
     } else {
       // Slightly irregular puff outline so smoke does not read as a coin.
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
         const rr = r * (0.84 + 0.16 * Math.sin(i * 2.7 + pt.x * 1.3 + pt.dist));
         pts.push({ x: q.x + Math.cos(a) * rr, y: q.y + Math.sin(a) * rr });
       }
@@ -799,8 +892,8 @@ function buildParticles(s, cam, list) {
     // smoke gets a lighter inner blob, embers a hot yellow centre.
     if (pt.kind === 'smoke' || pt.kind === 'puff') {
       const inner = [];
-      for (let i = 0; i < 8; i++) {
-        const a = (i / 8) * Math.PI * 2;
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
         const rr = r * 0.55 * (0.85 + 0.15 * Math.sin(i * 3.1 + pt.dist));
         inner.push({ x: q.x + Math.cos(a) * rr, y: q.y + Math.sin(a) * rr });
       }
@@ -830,34 +923,46 @@ function buildAircraft(s, cam, list) {
     const z2 = y1 * sp + lz * cp;
     return [z2, p.x + x1, p.alt + y2];
   };
-  // Fuselage: octagonal sections from tail to nose.
+  // Fuselage: 14-sided sections from tail to nose, shaded with a smooth
+  // gradient (warm lit top, cool shadowed belly) so the body reads round.
   const sections = [
-    { z: -5.4, r: 0.62 }, { z: -2.4, r: 1.08 }, { z: 0.6, r: 1.28 }, { z: 3.0, r: 1.2 }, { z: 4.7, r: 0.78 },
+    { z: -5.4, r: 0.62 }, { z: -3.4, r: 0.94 }, { z: -1.2, r: 1.18 }, { z: 0.8, r: 1.28 }, { z: 2.6, r: 1.22 }, { z: 4.0, r: 1.0 }, { z: 4.7, r: 0.78 },
   ];
+  const SEG = 14;
   const ringPts = sections.map((sec) => {
     const pts = [];
-    for (let i = 0; i < 8; i += 1) {
-      const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
+    for (let i = 0; i < SEG; i += 1) {
+      const a = (i / SEG) * Math.PI * 2 + Math.PI / SEG;
       pts.push(V(Math.cos(a) * sec.r, Math.sin(a) * sec.r, sec.z));
     }
     return pts;
   });
-  const shades = ['#5b93cf', '#4d83bd', '#315f9e', '#244a7d', '#244a7d', '#315f9e', '#4d83bd', '#5b93cf'];
+  const shadeFor = (i) => {
+    const mid = ((i + 0.5) / SEG) * Math.PI * 2 + Math.PI / SEG;
+    const t = Math.sin(mid) * 0.5 + 0.5; // 1 at top, 0 at belly
+    const r = Math.round(lerp(36, 116, t));
+    const g = Math.round(lerp(74, 163, t));
+    const b = Math.round(lerp(125, 216, t));
+    return 'rgb(' + r + ',' + g + ',' + b + ')';
+  };
   for (let si = 0; si < ringPts.length - 1; si += 1) {
-    for (let i = 0; i < 8; i += 1) {
-      const j = (i + 1) % 8;
-      addPoly(list, cam, [ringPts[si][i], ringPts[si][j], ringPts[si + 1][j], ringPts[si + 1][i]], shades[i]);
+    for (let i = 0; i < SEG; i += 1) {
+      const j = (i + 1) % SEG;
+      addPoly(list, cam, [ringPts[si][i], ringPts[si][j], ringPts[si + 1][j], ringPts[si + 1][i]], shadeFor(i));
     }
   }
   // Spinner cone.
   addPoly(list, cam, [V(0, 0, 5.6), V(0.55, 0.4, 4.7), V(-0.55, 0.4, 4.7)], '#ff7a3c');
   addPoly(list, cam, [V(0, 0, 5.6), V(-0.55, 0.4, 4.7), V(0, -0.6, 4.7)], '#c6501f');
-  // Canopy.
-  addPoly(list, cam, [V(-0.42, 0.62, 0.9), V(0.42, 0.62, 0.9), V(0.34, 1.02, 1.9), V(-0.34, 1.02, 1.9)], 'rgba(170,220,255,0.9)');
+  // Canopy in three curved segments with a centre spine highlight.
+  addPoly(list, cam, [V(-0.42, 0.62, 0.9), V(0.42, 0.62, 0.9), V(0.38, 0.88, 1.45), V(-0.38, 0.88, 1.45)], 'rgba(170,220,255,0.9)');
+  addPoly(list, cam, [V(-0.38, 0.88, 1.45), V(0.38, 0.88, 1.45), V(0.34, 1.02, 1.9), V(-0.34, 1.02, 1.9)], 'rgba(190,228,255,0.9)');
   addPoly(list, cam, [V(-0.34, 1.02, 1.9), V(0.34, 1.02, 1.9), V(0.2, 0.72, 2.7), V(-0.2, 0.72, 2.7)], 'rgba(200,235,255,0.85)');
   // Main wings with slight dihedral; top faces catch the dusk light.
   for (const side of [-1, 1]) {
     addPoly(list, cam, [V(side * 0.7, 0.02, 1.35), V(side * 6.9, 0.62, 0.75), V(side * 6.9, 0.62, -1.05), V(side * 0.7, 0.02, -1.15)], side < 0 ? '#3573b8' : '#478fd2');
+    // Lighter leading-edge strip so the wing top shades like a gradient.
+    addPoly(list, cam, [V(side * 0.7, 0.06, 1.35), V(side * 6.9, 0.65, 0.75), V(side * 6.9, 0.65, 0.3), V(side * 0.7, 0.06, 0.85)], 'rgba(255,190,120,0.20)');
     addPoly(list, cam, [V(side * 0.7, -0.28, 1.2), V(side * 6.9, 0.34, 0.62), V(side * 6.9, 0.34, -0.92), V(side * 0.7, -0.28, -1.0)], '#21456f');
     addPoly(list, cam, [V(side * 6.9, 0.62, 0.75), V(side * 6.9, 0.34, 0.62), V(side * 6.9, 0.34, -0.92), V(side * 6.9, 0.62, -1.05)], '#1d4e82');
     // Saturated fictional wing stripe.
@@ -882,8 +987,8 @@ function buildAircraft(s, cam, list) {
   }
   // Propeller: translucent disc; on engine trouble it fades and blades show.
   const disc = [];
-  for (let i = 0; i < 20; i += 1) {
-    const a = (i / 20) * Math.PI * 2;
+  for (let i = 0; i < 28; i += 1) {
+    const a = (i / 28) * Math.PI * 2;
     disc.push(V(Math.cos(a) * 1.32, Math.sin(a) * 1.32, 5.0));
   }
   const propAlpha = s.sputter ? 0.03 + Math.abs(Math.sin(p.propAngle)) * 0.04 : 0.05 + s.thrust * 0.05;
@@ -892,8 +997,8 @@ function buildAircraft(s, cam, list) {
   if (!s.sputter) {
     for (const a0 of [0.5, 2.8]) {
       const arc = [];
-      for (let i = 0; i <= 5; i += 1) {
-        const a = a0 + i * 0.16 + p.propAngle * 0.15;
+      for (let i = 0; i <= 7; i += 1) {
+        const a = a0 + i * 0.12 + p.propAngle * 0.15;
         arc.push(V(Math.cos(a) * 1.18, Math.sin(a) * 1.18, 5.02));
       }
       const scr = arc.map(([a, x, alt]) => proj(cam, a, x, alt));
@@ -955,7 +1060,7 @@ function drawScene(ctx, s) {
   buildGates(s, cam, list);
   buildParticles(s, cam, list);
   if (s.phase === 'crash' || (s.outcome && s.outcome.kind === 'crash')) buildDebris(s, cam, list);
-  else buildAircraft(s, cam, list);
+  else if (s.view !== 'cockpit') buildAircraft(s, cam, list);
   drawPolys(ctx, list);
 }
 
@@ -1029,6 +1134,94 @@ function gauge(ctx, x, y, r, label, value, min, max, unit, arcs = []) {
   ctx.font = '700 9px ' + FONT_H;
   ctx.fillStyle = '#6b5f45';
   ctx.fillText(unit, x, y + r - 11);
+}
+
+// Vintage cockpit frame drawn over the 3D scene in cockpit view: canopy
+// arch and struts, a gunsight ring, the nose cowling with prop blur, and
+// smoke wisps over the cowling when the engine is rough. The bottom
+// instrument strip (drawn by drawHUD) serves as the panel.
+function drawCockpit(ctx, s) {
+  const p = s.plane;
+  const frame = 'rgba(26,30,18,0.94)';
+  const brass = 'rgba(196,164,96,0.55)';
+  // Nose cowling + prop blur hint at bottom centre.
+  ctx.fillStyle = '#2c4a72';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 130, H - 108);
+  ctx.quadraticCurveTo(W / 2 - 60, H - 168, W / 2, H - 172);
+  ctx.quadraticCurveTo(W / 2 + 60, H - 168, W / 2 + 130, H - 108);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,170,90,0.20)';
+  ctx.beginPath();
+  ctx.moveTo(W / 2 - 130, H - 108);
+  ctx.quadraticCurveTo(W / 2 - 60, H - 168, W / 2, H - 172);
+  ctx.quadraticCurveTo(W / 2 + 60, H - 168, W / 2 + 130, H - 108);
+  ctx.lineTo(W / 2 + 130, H - 118);
+  ctx.quadraticCurveTo(W / 2, H - 176, W / 2 - 130, H - 118);
+  ctx.closePath(); ctx.fill();
+  const propA = s.sputter ? 0.10 : 0.16;
+  ctx.strokeStyle = 'rgba(240,246,255,' + propA.toFixed(2) + ')';
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.arc(W / 2, H - 150, 92, Math.PI * 1.08, Math.PI * 1.92); ctx.stroke();
+  ctx.fillStyle = '#ff7a3c';
+  ctx.beginPath(); ctx.arc(W / 2, H - 156, 7, 0, Math.PI * 2); ctx.fill();
+  // Smoke wisps curling over the cowling on engine trouble / damage.
+  if (s.sputter || s.level === 3) {
+    for (let i = 0; i < 5; i += 1) {
+      const t = (s.time * 0.7 + i * 0.23) % 1;
+      const x = W / 2 + Math.sin((s.time + i * 1.7) * 2.1) * 26;
+      const y = H - 168 - t * 120;
+      ctx.globalAlpha = 0.30 * (1 - t);
+      ctx.fillStyle = '#15171c';
+      ctx.beginPath(); ctx.arc(x, y, 12 + t * 26, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = 0.18 * (1 - t);
+      ctx.fillStyle = '#454b58';
+      ctx.beginPath(); ctx.arc(x + 5, y - 4, 7 + t * 15, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+  // Canopy arch + struts.
+  ctx.strokeStyle = frame;
+  ctx.lineWidth = 30;
+  ctx.beginPath();
+  ctx.moveTo(-10, H - 108);
+  ctx.quadraticCurveTo(40, 180, W / 2 - 210, 44);
+  ctx.quadraticCurveTo(W / 2, 8, W / 2 + 210, 44);
+  ctx.quadraticCurveTo(W - 40, 180, W + 10, H - 108);
+  ctx.stroke();
+  ctx.strokeStyle = brass;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(6, H - 108);
+  ctx.quadraticCurveTo(56, 186, W / 2 - 204, 58);
+  ctx.quadraticCurveTo(W / 2, 24, W / 2 + 204, 58);
+  ctx.quadraticCurveTo(W - 56, 186, W - 6, H - 108);
+  ctx.stroke();
+  // Centre post + side struts.
+  ctx.strokeStyle = frame;
+  ctx.lineWidth = 13;
+  ctx.beginPath(); ctx.moveTo(W / 2, 26); ctx.lineTo(W / 2, 96); ctx.stroke();
+  ctx.lineWidth = 16;
+  ctx.beginPath(); ctx.moveTo(118, H - 108); ctx.lineTo(210, 150); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(W - 118, H - 108); ctx.lineTo(W - 210, 150); ctx.stroke();
+  // Gunsight ring near centre.
+  const gx = W / 2;
+  const gy = 330 + p.pitch * 10;
+  ctx.strokeStyle = 'rgba(255,215,106,0.85)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(gx, gy, 34, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(gx, gy, 3, 0, Math.PI * 2); ctx.fillStyle = 'rgba(255,215,106,0.9)'; ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(gx - 52, gy); ctx.lineTo(gx - 38, gy);
+  ctx.moveTo(gx + 38, gy); ctx.lineTo(gx + 52, gy);
+  ctx.moveTo(gx, gy - 52); ctx.lineTo(gx, gy - 38);
+  ctx.moveTo(gx, gy + 38); ctx.lineTo(gx, gy + 52);
+  ctx.stroke();
+  // Panel top rail rivets where the canopy meets the instrument strip.
+  ctx.fillStyle = 'rgba(216,190,130,0.8)';
+  for (let x = 26; x < W; x += 52) {
+    ctx.beginPath(); ctx.arc(x, H - 102, 2, 0, Math.PI * 2); ctx.fill();
+  }
 }
 
 function drawHUD(ctx, s) {
@@ -1129,7 +1322,30 @@ function drawHUD(ctx, s) {
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 11px ' + FONT;
   ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
-  ctx.fillText('Arrows / WASD / mouse · P pause · R restart', 600, H - 24);
+  ctx.fillText('Arrows/WASD/mouse · P pause · R restart · C view', 600, H - 24);
+  // Cockpit warning lamps on the panel: ENG and STALL, lit when active.
+  if (s.view === 'cockpit') {
+    const lamp = (x, label, on, col) => {
+      ctx.fillStyle = '#2a2f1e';
+      ctx.beginPath(); ctx.arc(x, H - 84, 13, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = 'rgba(196,164,96,0.6)';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.arc(x, H - 84, 13, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = on ? col : 'rgba(120,110,80,0.35)';
+      ctx.beginPath(); ctx.arc(x, H - 84, 8.5, 0, Math.PI * 2); ctx.fill();
+      if (on) {
+        ctx.fillStyle = 'rgba(255,255,255,0.55)';
+        ctx.beginPath(); ctx.arc(x - 2.5, H - 87, 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#d8c690';
+      ctx.font = '800 10px ' + FONT_H;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, x, H - 62);
+    };
+    lamp(952, 'ENG', s.level === 2 && (s.sputter || s.thrust < 1), '#ff6a55');
+    lamp(1022, 'STALL', p.speed < 100, '#ff6a55');
+    lamp(1092, 'DMG', s.level === 3, '#ffb35a');
+  }
   // Meatball instrument: compact glide-slope track anchored in the strip.
   const mx = 884;
   const my = H - 54;
@@ -1175,7 +1391,7 @@ function drawTitle(ctx, s) {
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
-  ctx.fillText('P — pause · R — restart', W / 2, 270);
+  ctx.fillText('P — pause · R — restart · C — cockpit view', W / 2, 270);
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 18px ' + FONT;
   ctx.fillText('PRESS SPACE OR CLICK TO FLY', W / 2, 298);
@@ -1248,6 +1464,7 @@ function drawPaused(ctx, s) {
 
 function draw(ctx, s) {
   drawScene(ctx, s);
+  if (s.view === 'cockpit' && s.screen !== 'title') drawCockpit(ctx, s);
   if (s.screen !== 'title') drawHUD(ctx, s);
   if (s.screen === 'title') { drawHUD(ctx, s); drawTitle(ctx, s); }
   else if (s.screen === 'paused') drawPaused(ctx, s);
@@ -1275,6 +1492,7 @@ function stageShot(s, name) {
   }
   if (name === 'engine') {
     resetApproach(s, 2);
+    s.view = 'cockpit';
     s.screen = 'play';
     s.sputter = true;
     s.thrust = 0.38;
@@ -1404,6 +1622,7 @@ if (shot) {
   let confirmQueued = false;
   let pauseQueued = false;
   let restartQueued = false;
+  let viewQueued = false;
 
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
@@ -1411,6 +1630,7 @@ if (shot) {
     if (e.code === 'Space' || e.code === 'Enter') confirmQueued = true;
     if (e.code === 'KeyP' || e.code === 'Escape') pauseQueued = true;
     if (e.code === 'KeyR') restartQueued = true;
+    if (e.code === 'KeyC') viewQueued = true;
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   canvas.addEventListener('pointermove', (e) => {
@@ -1456,6 +1676,13 @@ if (shot) {
     acc += Math.min((now - last) / 1000, 0.25);
     last = now;
 
+    if (viewQueued) {
+      viewQueued = false;
+      if (s.screen === 'play') {
+        s.view = s.view === 'cockpit' ? 'chase' : 'cockpit';
+        announce(s.view === 'cockpit' ? 'Cockpit view.' : 'Chase view.');
+      }
+    }
     if (restartQueued) {
       restartQueued = false;
       s.score = 0; s.traps = 0;
