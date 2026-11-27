@@ -5,12 +5,9 @@
 // "Dawnbreaker": thread the glowing approach gates, fly the glide slope, and trap an
 // arrestor wire on the pitching deck.
 //
-// The story: after a long and exhausting war, it is finally time to come home.
-// This is the last mission: to claim freedom, and fly toward the family waiting
-// at home. Ahead, at dusk, the carrier Dawnbreaker lights her deck against the
-// dark sea — home is a moving deck, and the way back runs through three
-// approaches: clean, engine coughing, then damaged and smoking. Catch the wire,
-// and the war is over. You are home.
+// Ceritanya: setelah peperangan panjang yang melelahkan, pada akhirnya sudah
+// sampai waktunya untuk pulang. Ini adalah misi terakhir untuk menjemput
+// kebebasan, menuju keluarga yang menanti di rumah.
 //
 // Feature outline:
 // - Three levels across successful traps. Level 1: a clear approach. Level 2: the
@@ -1172,9 +1169,9 @@ function drawTitle(ctx, s) {
   ctx.fillText('Dusk carrier landing — three ways home', W / 2, 154);
   ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#f0e8d2';
-  ctx.fillText('After a long war, it is finally time to come home.', W / 2, 182);
-  ctx.fillText('The last mission: claim freedom, and fly to the family waiting', W / 2, 204);
-  ctx.fillText('at home. Catch the wire on the Dawnbreaker, and you are home.', W / 2, 226);
+  ctx.fillText('Setelah peperangan panjang yang melelahkan,', W / 2, 182);
+  ctx.fillText('pada akhirnya sudah sampai waktunya untuk pulang.', W / 2, 204);
+  ctx.fillText('Misi terakhir menjemput kebebasan, menuju keluarga di rumah.', W / 2, 226);
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
