@@ -1,9 +1,16 @@
-// Dusk Trap — Carrier Landing.
+// Coming Home — Dusk Carrier Landing.
 //
 // An original offline browser flight game. You fly the A-17 "Kestrel", a fictional
 // WWII-era naval propeller fighter of VF-9, on final approach to the fictional carrier
 // "Dawnbreaker": thread the glowing approach gates, fly the glide slope, and trap an
 // arrestor wire on the pitching deck.
+//
+// The story: the sun is going down and the sea is turning dark. You are flying home
+// to the carrier Dawnbreaker, and home is a moving deck lit against the dusk. The
+// first approach is clean. The second comes with an engine coughing and every knot
+// of speed suddenly precious. The third is the one nobody wants: a damaged aircraft,
+// smoke behind you, controls gone heavy — and the deck still waiting. Catch the
+// wire, and you are home.
 //
 // Feature outline:
 // - Three levels across successful traps. Level 1: a clear approach. Level 2: the
@@ -1159,15 +1166,15 @@ function drawTitle(ctx, s) {
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 48px ' + FONT_H;
-  ctx.fillText('DUSK TRAP', W / 2, 126);
+  ctx.fillText('COMING HOME', W / 2, 126);
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 17px ' + FONT;
-  ctx.fillText('Carrier landing at last light', W / 2, 154);
+  ctx.fillText('Dusk carrier landing — three ways home', W / 2, 154);
   ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#f0e8d2';
-  ctx.fillText('Fly the A-17 Kestrel through the approach gates and trap a wire', W / 2, 182);
-  ctx.fillText('on the Dawnbreaker. Three levels: clear dusk, a sputtering engine,', W / 2, 204);
-  ctx.fillText('then a battle-damaged aircraft with a leaking tank.', W / 2, 226);
+  ctx.fillText('The sun is going down. Home is a moving deck lit against the dark.', W / 2, 182);
+  ctx.fillText('Fly the A-17 Kestrel home to the Dawnbreaker: a clean approach,', W / 2, 204);
+  ctx.fillText('a coughing engine, then a damaged aircraft. Catch the wire.', W / 2, 226);
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 14px ' + FONT;
   ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
@@ -1483,6 +1490,6 @@ if (shot) {
     }
     paint();
   }
-  announce('Dusk Trap. Press Space or click to fly.');
+  announce('Coming Home. Press Space or click to fly.');
   requestAnimationFrame(frame);
 }
