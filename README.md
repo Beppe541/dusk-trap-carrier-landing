@@ -10,11 +10,11 @@ Coming Home is an original offline browser flight game rendered in software 3D o
 
 Setelah peperangan panjang yang melelahkan, pada akhirnya sudah sampai waktunya untuk pulang. Ini adalah misi terakhir untuk menjemput kebebasan, menuju keluarga yang menanti di rumah.
 
-Three levels across successful traps:
+The start screen is a mission menu with three selectable missions:
 
-- **Level 1 — Clear Approach:** a clean run at the deck.
-- **Level 2 — Engine Trouble:** the engine sputters and loses thrust, turning every approach into energy management.
-- **Level 3 — Battle Damage:** wing holes, a smoke trail, sluggish asymmetric controls, and a leaking fuel tank.
+- **Mission 1 — Clear Approach:** a clean dusk approach — learn the trap.
+- **Mission 2 — Engine Trouble:** the engine sputters and loses thrust, turning every approach into energy management.
+- **Mission 3 — Battle Damage:** wing holes, a smoke trail, sluggish asymmetric controls, and a leaking fuel tank — bring her home.
 
 Five outcomes: trap, bolter, wave-off, ditch, and crash — the last two break the aircraft apart with flying debris, sparks, sea spray, and a damage readout.
 
@@ -24,7 +24,7 @@ Five outcomes: trap, bolter, wave-off, ditch, and crash — the last two break t
 node serve.ts
 ```
 
-Then open http://localhost:8080. Controls: Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle, C to switch cockpit/chase view, P to pause, R to restart.
+Then open http://localhost:8080. Controls: press 1/2/3 or click to choose a mission, Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle, C to switch cockpit/chase view, P to pause, R to restart the mission, M to return to the mission menu, and Enter for the next mission after a trap.
 
 ---
 

@@ -10,11 +10,13 @@
 // kebebasan, menuju keluarga yang menanti di rumah.
 //
 // Feature outline:
-// - Three levels across successful traps. Level 1: a clear approach. Level 2: the
-//   engine sputters and loses thrust, so every approach becomes energy management —
-//   nurse the throttle, glide, and mind the stall. Level 3: a battle-damaged aircraft
-//   with wing holes, a smoke trail, sluggish asymmetric controls, and a leaking fuel
-//   tank on a countdown.
+// - A mission menu on the start screen: three selectable missions, each with
+//   its own title. Mission 1 — Clear Approach: a clean dusk approach to learn
+//   the trap. Mission 2 — Engine Trouble: the engine sputters and loses
+//   thrust, so every approach becomes energy management — nurse the throttle,
+//   glide, and mind the stall. Mission 3 — Battle Damage: a holed, smoking,
+//   sluggish aircraft with asymmetric controls and a leaking fuel tank on a
+//   countdown — bring her home.
 // - Five outcomes: trap (catch a wire), bolter (touch down, miss the wires, fly off),
 //   wave-off (abort the approach), ditch (break up in the sea spray), and crash
 //   (break apart on deck with flying debris, sparks, and a damage readout).
@@ -30,8 +32,10 @@
 //   gauges with operating arcs, throttle, meatball glide-slope indicator,
 //   warnings). Traps bend the caught wire around the tailhook in a burst of
 //   tire smoke, with the aircraft's shadow cast on the deck.
-// - Controls: Arrows/WASD or mouse to steer, Shift/Ctrl or wheel for throttle,
-//   C cockpit/chase view, P pause, R restart, Space/click to confirm.
+// - Controls: 1/2/3 or click to choose a mission, Arrows/WASD or mouse to
+//   steer, Shift/Ctrl or wheel for throttle, C cockpit/chase view, P pause,
+//   R restart the mission, M back to the mission menu, Enter for the next
+//   mission after a trap.
 // - Deterministic scenes for screenshots: ?shot=start|play|engine|trap|end with
 //   &seed=N stages that scene, paints it twice, and sets window.__shotReady.
 //
@@ -56,12 +60,16 @@ const GATES = [
   { dist: 150, x: 0, altOff: 2, r: 30 },
 ];
 
-const LEVELS = [
+const MISSIONS = [
   null,
-  { name: 'CLEAR APPROACH', mult: 1 },
-  { name: 'ENGINE TROUBLE', mult: 1.5 },
-  { name: 'BATTLE DAMAGE', mult: 2 },
+  { name: 'CLEAR APPROACH', title: 'Clear Approach', desc: 'Clean dusk approach — learn the trap.', mult: 1 },
+  { name: 'ENGINE TROUBLE', title: 'Engine Trouble', desc: 'Sputtering engine — manage your energy.', mult: 1.5 },
+  { name: 'BATTLE DAMAGE', title: 'Battle Damage', desc: 'Holed, smoking, sluggish — bring her home.', mult: 2 },
 ];
+
+// Mission menu geometry (1280×720 stage), shared by drawing and hit-testing.
+const MENU = { x: 330, y: 48, w: 620, h: 512, rowX: 360, rowW: 560, rowH: 58, rowY: 246, rowGap: 10 };
+const missionRowY = (i) => MENU.rowY + (i - 1) * (MENU.rowH + MENU.rowGap);
 
 function mulberry32(seed) {
   let a = seed >>> 0;
@@ -90,6 +98,7 @@ function createState(seed) {
     screen: 'title', // title | play | paused | end
     view: 'chase', // chase | cockpit (C toggles during play)
     level: 1, traps: 0,
+    selected: 1, hover: 0, // mission menu selection
     score: 0, best: 0,
     time: 0,
     plane: null,
@@ -144,7 +153,7 @@ function landingGrade(wire, x, speed, vs) {
 }
 
 function finish(s, kind, title, detail, base) {
-  const mult = LEVELS[s.level].mult;
+  const mult = MISSIONS[s.level].mult;
   const points = Math.round((gateScore(s) + base) * mult);
   s.score += points;
   if (kind === 'trap') s.traps += 1;
@@ -163,7 +172,7 @@ function step(s, input, dt) {
   s.time += dt;
   if (s.messageT > 0) s.messageT -= dt;
 
-  // Level effects.
+  // Mission effects.
   s.sputter = false;
   s.thrust = 1;
   if (s.level === 2) {
@@ -1264,7 +1273,7 @@ function drawHUD(ctx, s) {
   panelBox(ctx, W - 318, 16, 300, 92, 'rgba(34,40,24,0.80)', 'rgba(196,164,96,0.55)', 12);
   ctx.fillStyle = '#d8c690';
   ctx.font = '800 15px ' + FONT_H;
-  ctx.fillText('LEVEL ' + s.level + ' — ' + LEVELS[s.level].name, W - 304, 40);
+  ctx.fillText('MISSION ' + s.level + ' — ' + MISSIONS[s.level].name, W - 304, 40);
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 23px ' + FONT;
   ctx.fillText('SCORE ' + (s.screen === 'end' ? s.score : s.score + gateScore(s)), W - 304, 68);
@@ -1321,8 +1330,8 @@ function drawHUD(ctx, s) {
   if (throttleW > 0) panelBox(ctx, 600, H - 76, throttleW, 16, s.sputter ? '#ff7a6a' : '#ffd76a', null, 6);
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 11px ' + FONT;
-  ctx.fillText('SHIFT/Ctrl or wheel', 600, H - 44);
-  ctx.fillText('Arrows/WASD/mouse · P pause · R restart · C view', 600, H - 24);
+  ctx.fillText('Arrows/WASD/mouse · Shift/Ctrl/wheel', 600, H - 44);
+  ctx.fillText('P pause · R restart · C view · M menu', 600, H - 24);
   // Cockpit warning lamps on the panel: ENG and STALL, lit when active.
   if (s.view === 'cockpit') {
     const lamp = (x, label, on, col) => {
@@ -1375,26 +1384,49 @@ function panel(ctx, x, y, w, h, alpha = 0.82) {
 }
 
 function drawTitle(ctx, s) {
-  panel(ctx, W / 2 - 290, 70, 580, 252, 0.55);
+  panel(ctx, MENU.x, MENU.y, MENU.w, MENU.h, 0.62);
   ctx.textAlign = 'center';
   ctx.fillStyle = '#ffd76a';
-  ctx.font = '800 48px ' + FONT_H;
-  ctx.fillText('COMING HOME', W / 2, 126);
+  ctx.font = '800 46px ' + FONT_H;
+  ctx.fillText('COMING HOME', W / 2, MENU.y + 56);
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 17px ' + FONT;
-  ctx.fillText('Dusk carrier landing — three ways home', W / 2, 154);
+  ctx.fillText('Dusk Carrier Landing', W / 2, MENU.y + 84);
   ctx.font = '600 15px ' + FONT;
   ctx.fillStyle = '#f0e8d2';
-  ctx.fillText('Setelah peperangan panjang yang melelahkan,', W / 2, 182);
-  ctx.fillText('pada akhirnya sudah sampai waktunya untuk pulang.', W / 2, 204);
-  ctx.fillText('Misi terakhir menjemput kebebasan, menuju keluarga di rumah.', W / 2, 226);
+  ctx.fillText('Setelah peperangan panjang yang melelahkan,', W / 2, MENU.y + 112);
+  ctx.fillText('pada akhirnya sudah sampai waktunya untuk pulang.', W / 2, MENU.y + 134);
+  ctx.fillText('Misi terakhir menjemput kebebasan, menuju keluarga di rumah.', W / 2, MENU.y + 156);
   ctx.fillStyle = '#d8c690';
-  ctx.font = '700 14px ' + FONT;
-  ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, 250);
-  ctx.fillText('P — pause · R — restart · C — cockpit view', W / 2, 270);
+  ctx.font = '800 14px ' + FONT_H;
+  ctx.fillText('SELECT MISSION — PRESS 1 / 2 / 3 OR CLICK', W / 2, MENU.y + 184);
+  for (let i = 1; i <= 3; i += 1) {
+    const y = missionRowY(i);
+    const active = s.hover === i || (s.hover === 0 && s.selected === i);
+    panelBox(ctx, MENU.rowX, y, MENU.rowW, MENU.rowH, active ? 'rgba(78,88,50,0.94)' : 'rgba(34,40,24,0.74)', active ? '#ffd76a' : 'rgba(196,164,96,0.45)', 12);
+    if (active) {
+      ctx.fillStyle = '#ffd76a';
+      ctx.fillRect(MENU.rowX + 10, y + 10, 5, MENU.rowH - 20);
+    }
+    ctx.textAlign = 'left';
+    ctx.fillStyle = '#ffd76a';
+    ctx.font = '800 21px ' + FONT_H;
+    ctx.fillText(String(i), MENU.rowX + 28, y + 37);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '800 19px ' + FONT;
+    ctx.fillText('Mission ' + i + ' — ' + MISSIONS[i].title, MENU.rowX + 58, y + 26);
+    ctx.fillStyle = '#e6dcc0';
+    ctx.font = '600 14px ' + FONT;
+    ctx.fillText(MISSIONS[i].desc, MENU.rowX + 58, y + 47);
+    ctx.textAlign = 'center';
+  }
+  ctx.fillStyle = '#d8c690';
+  ctx.font = '700 13px ' + FONT;
+  ctx.fillText('Arrows / WASD / mouse — steer · Shift/Ctrl or wheel — throttle', W / 2, MENU.y + 414);
+  ctx.fillText('C — cockpit view · P — pause · R — restart mission · M — menu', W / 2, MENU.y + 436);
   ctx.fillStyle = '#ffd76a';
-  ctx.font = '800 18px ' + FONT;
-  ctx.fillText('PRESS SPACE OR CLICK TO FLY', W / 2, 298);
+  ctx.font = '800 17px ' + FONT;
+  ctx.fillText('CHOOSE YOUR WAY HOME', W / 2, MENU.y + 470);
 }
 
 function drawEnd(ctx, s) {
@@ -1428,7 +1460,7 @@ function drawEnd(ctx, s) {
   y += 12;
   ctx.fillStyle = '#e6dcc0';
   ctx.font = '700 17px ' + FONT;
-  ctx.fillText('Level ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, y);
+  ctx.fillText('Mission ' + s.level + ' · Gates ' + o.gates + '/3 · +' + o.points + ' pts', W / 2, y);
   y += 30;
   if (o.kind === 'trap' && o.grade) {
     ctx.fillStyle = '#ffd76a';
@@ -1442,13 +1474,13 @@ function drawEnd(ctx, s) {
   y += 44;
   ctx.fillStyle = '#ffd76a';
   ctx.font = '800 18px ' + FONT;
-  if (o.kind === 'trap' && s.level < 3) ctx.fillText('SPACE / CLICK — NEXT APPROACH: LEVEL ' + (s.level + 1), W / 2, y);
-  else if (o.kind === 'trap') ctx.fillText('SPACE / CLICK — FLY LEVEL 3 AGAIN', W / 2, y);
-  else ctx.fillText('SPACE / CLICK — RETRY LEVEL ' + s.level, W / 2, y);
+  if (o.kind === 'trap' && s.level < 3) ctx.fillText('ENTER — NEXT MISSION: MISSION ' + (s.level + 1), W / 2, y);
+  else if (o.kind === 'trap') ctx.fillText('ENTER — BACK TO MISSION MENU', W / 2, y);
+  else ctx.fillText('ENTER — RETRY MISSION ' + s.level, W / 2, y);
   y += 28;
   ctx.fillStyle = '#d8c690';
   ctx.font = '700 13px ' + FONT;
-  ctx.fillText('R — back to Level 1', W / 2, y);
+  ctx.fillText('R — restart mission · M — mission menu', W / 2, y);
 }
 
 function drawPaused(ctx, s) {
@@ -1569,6 +1601,7 @@ function stageShot(s, name) {
   s.plane.dist = 760;
   s.plane.alt = idealAlt(760) + 5;
   s.plane.x = -14;
+  s.messageT = 0;
   s.time = 6;
 }
 
@@ -1586,6 +1619,10 @@ const s = createState(seed);
 try { s.best = Number.parseInt(window.localStorage.getItem(BEST_KEY) ?? '0', 10) || 0; } catch { s.best = 0; }
 resetApproach(s, 1);
 s.screen = 'title';
+s.plane.dist = 760;
+s.plane.alt = idealAlt(760) + 5;
+s.plane.x = -14;
+s.messageT = 0;
 
 function fit() {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1623,6 +1660,8 @@ if (shot) {
   let pauseQueued = false;
   let restartQueued = false;
   let viewQueued = false;
+  let menuQueued = false;
+  let missionQueued = 0;
 
   window.addEventListener('keydown', (e) => {
     if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
@@ -1631,16 +1670,46 @@ if (shot) {
     if (e.code === 'KeyP' || e.code === 'Escape') pauseQueued = true;
     if (e.code === 'KeyR') restartQueued = true;
     if (e.code === 'KeyC') viewQueued = true;
+    if (e.code === 'KeyM') menuQueued = true;
+    if (e.code === 'Digit1' || e.code === 'Numpad1') missionQueued = 1;
+    if (e.code === 'Digit2' || e.code === 'Numpad2') missionQueued = 2;
+    if (e.code === 'Digit3' || e.code === 'Numpad3') missionQueued = 3;
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
+  function gamePoint(e) {
+    const r = canvas.getBoundingClientRect();
+    const scale = Math.min(r.width / W, r.height / H);
+    return {
+      x: (e.clientX - r.left - (r.width - W * scale) / 2) / scale,
+      y: (e.clientY - r.top - (r.height - H * scale) / 2) / scale,
+    };
+  }
+  function missionAt(x, y) {
+    for (let i = 1; i <= 3; i += 1) {
+      const ry = missionRowY(i);
+      if (x >= MENU.rowX && x <= MENU.rowX + MENU.rowW && y >= ry && y <= ry + MENU.rowH) return i;
+    }
+    return 0;
+  }
   canvas.addEventListener('pointermove', (e) => {
     const r = canvas.getBoundingClientRect();
     mouseSteer = {
       bank: clamp(((e.clientX - r.left) / r.width - 0.5) * 2.4, -1, 1),
       pitch: clamp((0.5 - (e.clientY - r.top) / r.height) * 2.2, -1, 1),
     };
+    if (s.screen === 'title') {
+      const pt = gamePoint(e);
+      s.hover = missionAt(pt.x, pt.y);
+      if (s.hover) s.selected = s.hover;
+    }
   });
-  canvas.addEventListener('pointerdown', () => { confirmQueued = true; });
+  canvas.addEventListener('pointerdown', (e) => {
+    if (s.screen === 'title') {
+      const pt = gamePoint(e);
+      const m = missionAt(pt.x, pt.y);
+      if (m) missionQueued = m;
+    } else confirmQueued = true;
+  });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     if (s.plane) s.plane.throttle = clamp(s.plane.throttle - Math.sign(e.deltaY) * 0.06, 0, 1);
@@ -1663,10 +1732,25 @@ if (shot) {
     return { pitch, bank, throttle };
   }
 
-  function startLevel(level) {
+  function startMission(level, resetScore = false) {
+    if (resetScore) { s.score = 0; s.traps = 0; }
+    s.selected = level;
+    s.hover = 0;
     resetApproach(s, level);
     s.screen = 'play';
-    announce('Level ' + level + '. ' + LEVELS[level].name + '. Fly the gates and trap a wire.');
+    announce('Mission ' + level + '. ' + MISSIONS[level].name + '. Fly the gates and trap a wire.');
+  }
+
+  function goMenu() {
+    s.selected = s.level;
+    s.hover = 0;
+    resetApproach(s, s.level);
+    s.screen = 'title';
+    s.plane.dist = 760;
+    s.plane.alt = idealAlt(760) + 5;
+    s.plane.x = -14;
+    s.messageT = 0;
+    announce('Mission menu. Press 1, 2, or 3, or click a mission.');
   }
 
   let last = performance.now();
@@ -1683,21 +1767,28 @@ if (shot) {
         announce(s.view === 'cockpit' ? 'Cockpit view.' : 'Chase view.');
       }
     }
-    if (restartQueued) {
+    if (missionQueued) {
+      const m = missionQueued;
+      missionQueued = 0;
+      if (s.screen === 'title') startMission(m, true);
+    } else if (menuQueued) {
+      menuQueued = false;
+      if (s.screen !== 'title') goMenu();
+    } else if (restartQueued) {
       restartQueued = false;
-      s.score = 0; s.traps = 0;
-      startLevel(1);
+      if (s.screen !== 'title') startMission(s.level);
     } else if (pauseQueued) {
       pauseQueued = false;
       if (s.screen === 'play') { s.screen = 'paused'; announce('Paused.'); }
       else if (s.screen === 'paused') { s.screen = 'play'; announce('Playing.'); }
     } else if (confirmQueued) {
       confirmQueued = false;
-      if (s.screen === 'title') { s.score = 0; s.traps = 0; startLevel(1); }
+      if (s.screen === 'title') startMission(s.selected, true);
       else if (s.screen === 'paused') { s.screen = 'play'; announce('Playing.'); }
       else if (s.screen === 'end') {
-        const next = s.outcome && s.outcome.kind === 'trap' ? Math.min(3, s.level + 1) : s.level;
-        startLevel(next);
+        if (s.outcome && s.outcome.kind === 'trap' && s.level < 3) startMission(s.level + 1);
+        else if (s.outcome && s.outcome.kind === 'trap') goMenu();
+        else startMission(s.level);
       }
     }
 
@@ -1714,6 +1805,6 @@ if (shot) {
     }
     paint();
   }
-  announce('Coming Home. Press Space or click to fly.');
+  announce('Coming Home. Choose a mission: press 1, 2, or 3, or click a mission.');
   requestAnimationFrame(frame);
 }
